@@ -32,7 +32,12 @@ export const AuthPage = () => {
       }
     } catch (err) {
       console.error('Authentication error', err);
-      setError(err?.error || err?.message || 'Authentication rejected by security provider.');
+      const message = err?.status === 401
+        ? 'Invalid email or password.'
+        : err?.code === 'NETWORK_ERROR'
+          ? 'The selected API is unavailable. Check that the backend is running and try again.'
+          : err?.error || err?.message || 'Authentication could not be completed.';
+      setError(message);
     } finally {
       setIsLoading(false);
     }
@@ -48,7 +53,7 @@ export const AuthPage = () => {
         <button
           type="button"
           disabled
-          title="Connection mode follows the live backend and automatic fallback only."
+          title="Live backend and local demo mode are separate environments."
           className={`flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-mono font-bold border transition cursor-default ${
             apiMode === 'LIVE'
               ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
@@ -77,6 +82,7 @@ export const AuthPage = () => {
           <Info size={18} className="text-emerald-400 shrink-0 mt-0.5" />
           <div>
             <span className="text-white font-semibold">Security Note:</span> New accounts are automatically provisioned with <span className="text-emerald-400 font-bold">$10,000.00</span> in paper trading cash.
+            {apiMode === 'SANDBOX' && <div className="text-amber-400 mt-1">Local demo environment only. This account is separate from registered backend accounts.</div>}
           </div>
         </div>
 

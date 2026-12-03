@@ -1,41 +1,40 @@
 package com.apextrade.service;
 
-import com.apextrade.entity.*;
+import com.apextrade.dto.TradeResult;
+import com.apextrade.entity.TradeIdempotency;
 import com.apextrade.exception.ApiException;
-import com.apextrade.repository.*;
+import com.apextrade.repository.TradeIdempotencyRepository;
+import com.apextrade.validation.IdempotencyRules;
 import com.apextrade.validation.TradeRules;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
+/**
+ * Non-transactional trade orchestrator. Market data is fetched before entering the write
+ * transaction in {@link TradeExecutionService}, so no JDBC connection is held during HTTP.
+ */
 @Service
 public class TradeService {
 
-    private final WalletRepository walletRepository;
-    private final PortfolioRepository portfolioRepository;
-    private final PositionRepository positionRepository;
-    private final TransactionRepository transactionRepository;
+    private final TradeExecutionService executionService;
+    private final TradeIdempotencyRepository idempotencyRepository;
     private final RestTemplate restTemplate;
 
     @Value("${python.service.url}")
     private String pythonServiceUrl;
 
-    public TradeService(WalletRepository walletRepository,
-                        PortfolioRepository portfolioRepository,
-                        PositionRepository positionRepository,
-                        TransactionRepository transactionRepository,
+    public TradeService(TradeExecutionService executionService,
+                        TradeIdempotencyRepository idempotencyRepository,
                         RestTemplate restTemplate) {
-        this.walletRepository = walletRepository;
-        this.portfolioRepository = portfolioRepository;
-        this.positionRepository = positionRepository;
-        this.transactionRepository = transactionRepository;
+        this.executionService = executionService;
+        this.idempotencyRepository = idempotencyRepository;
         this.restTemplate = restTemplate;
     }
 
@@ -52,103 +51,69 @@ public class TradeService {
         }
     }
 
-    @Transactional
-    public Map<String, Object> buy(UUID userId, String symbol, BigDecimal quantity) {
-        String normalizedSymbol = TradeRules.normalizeSymbol(symbol);
-        TradeRules.validateQuantity(quantity);
-        BigDecimal price = fetchPrice(normalizedSymbol);
-        BigDecimal totalCost = price.multiply(quantity).setScale(2, RoundingMode.HALF_UP);
-
-        Wallet wallet = walletRepository.findByUserId(userId)
-                .orElseThrow(() -> new ApiException(400, "POSITION_NOT_FOUND", "Wallet not found"));
-
-        if (wallet.getCashBalance() == null || wallet.getCashBalance().compareTo(totalCost) < 0) {
-            throw new ApiException(400, "INSUFFICIENT_FUNDS", "Insufficient funds");
-        }
-
-        Portfolio portfolio = portfolioRepository.findByUserId(userId)
-                .orElseThrow(() -> new ApiException(400, "POSITION_NOT_FOUND", "Portfolio not found"));
-
-        Position position = positionRepository
-                .findByPortfolioIdAndSymbol(portfolio.getId(), normalizedSymbol)
-                .orElseGet(() -> {
-                    Position p = new Position();
-                    p.setPortfolioId(portfolio.getId());
-                    p.setSymbol(normalizedSymbol);
-                    p.setQuantity(BigDecimal.ZERO);
-                    p.setAverageCost(BigDecimal.ZERO);
-                    return p;
-                });
-
-        BigDecimal oldQty = position.getQuantity() == null ? BigDecimal.ZERO : position.getQuantity();
-        BigDecimal oldCost = position.getAverageCost() == null ? BigDecimal.ZERO : position.getAverageCost();
-        BigDecimal newQty = oldQty.add(quantity);
-        BigDecimal newAvgCost = oldQty.signum() == 0
-                ? price
-                : oldCost.multiply(oldQty).add(price.multiply(quantity)).divide(newQty, 2, RoundingMode.HALF_UP);
-
-        position.setQuantity(newQty);
-        position.setAverageCost(newAvgCost);
-        wallet.setCashBalance(wallet.getCashBalance().subtract(totalCost));
-
-        walletRepository.save(wallet);
-        positionRepository.save(position);
-
-        Transaction tx = new Transaction();
-        tx.setUserId(userId);
-        tx.setSymbol(normalizedSymbol);
-        tx.setTransactionType("BUY");
-        tx.setQuantity(quantity);
-        tx.setPrice(price);
-        tx.setTotalAmount(totalCost);
-        transactionRepository.save(tx);
-
-        return Map.of("symbol", normalizedSymbol, "quantity", quantity, "price", price,
-                "totalCost", totalCost, "remainingBalance", wallet.getCashBalance());
+    public TradeResult buy(UUID userId, String symbol, BigDecimal quantity) {
+        return buy(userId, symbol, quantity, null);
     }
 
-    @Transactional
-    public Map<String, Object> sell(UUID userId, String symbol, BigDecimal quantity) {
+    public TradeResult buy(UUID userId, String symbol, BigDecimal quantity, String idempotencyKey) {
+        return execute("BUY", userId, symbol, quantity, idempotencyKey);
+    }
+
+    public TradeResult sell(UUID userId, String symbol, BigDecimal quantity) {
+        return sell(userId, symbol, quantity, null);
+    }
+
+    public TradeResult sell(UUID userId, String symbol, BigDecimal quantity, String idempotencyKey) {
+        return execute("SELL", userId, symbol, quantity, idempotencyKey);
+    }
+
+    private TradeResult execute(String operation, UUID userId, String symbol,
+                                BigDecimal quantity, String idempotencyKey) {
         String normalizedSymbol = TradeRules.normalizeSymbol(symbol);
         TradeRules.validateQuantity(quantity);
-        BigDecimal price = fetchPrice(normalizedSymbol);
-        BigDecimal totalProceeds = price.multiply(quantity).setScale(2, RoundingMode.HALF_UP);
+        String key = IdempotencyRules.validateKey(idempotencyKey);
+        String requestHash = key == null ? null
+                : IdempotencyRules.canonicalHash(operation, normalizedSymbol, quantity);
 
-        Portfolio portfolio = portfolioRepository.findByUserId(userId)
-                .orElseThrow(() -> new ApiException(400, "POSITION_NOT_FOUND", "Portfolio not found"));
-
-        Position position = positionRepository
-                .findByPortfolioIdAndSymbol(portfolio.getId(), normalizedSymbol)
-                .orElseThrow(() -> new ApiException(400, "POSITION_NOT_FOUND", "Position not found"));
-
-        if (position.getQuantity() == null || position.getQuantity().compareTo(quantity) < 0) {
-            throw new ApiException(400, "INSUFFICIENT_SHARES", "Insufficient shares");
+        if (key != null) {
+            Optional<TradeResult> replay = findReplay(userId, key, requestHash, operation);
+            if (replay.isPresent()) {
+                return replay.get();
+            }
         }
 
-        Wallet wallet = walletRepository.findByUserId(userId)
-                .orElseThrow(() -> new ApiException(400, "POSITION_NOT_FOUND", "Wallet not found"));
-
-        BigDecimal newQuantity = position.getQuantity().subtract(quantity);
-        if (newQuantity.signum() == 0) {
-            positionRepository.delete(position);
-        } else {
-            position.setQuantity(newQuantity);
-            positionRepository.save(position);
+        BigDecimal price;
+        try {
+            price = fetchPrice(normalizedSymbol);
+        } catch (ApiException e) {
+            if (key != null) {
+                Optional<TradeResult> replay = findReplay(userId, key, requestHash, operation);
+                if (replay.isPresent()) {
+                    return replay.get();
+                }
+            }
+            throw e;
         }
 
-        wallet.setCashBalance(wallet.getCashBalance().add(totalProceeds));
-        walletRepository.save(wallet);
+        if ("BUY".equals(operation)) {
+            return executionService.applyBuy(userId, normalizedSymbol, quantity, price, key, requestHash);
+        }
+        return executionService.applySell(userId, normalizedSymbol, quantity, price, key, requestHash);
+    }
 
-        Transaction tx = new Transaction();
-        tx.setUserId(userId);
-        tx.setSymbol(normalizedSymbol);
-        tx.setTransactionType("SELL");
-        tx.setQuantity(quantity);
-        tx.setPrice(price);
-        tx.setTotalAmount(totalProceeds);
-        transactionRepository.save(tx);
-
-        return Map.of("symbol", normalizedSymbol, "quantity", quantity, "price", price,
-                "totalProceeds", totalProceeds, "remainingBalance", wallet.getCashBalance());
+    private Optional<TradeResult> findReplay(UUID userId, String key, String requestHash, String operation) {
+        Optional<TradeIdempotency> found = idempotencyRepository
+                .findByUserIdAndIdempotencyKey(userId, key);
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        TradeIdempotency row = found.get();
+        if (!operation.equals(row.getOperation())
+                || !requestHash.equals(row.getRequestHash())
+                || row.getResponseBody() == null) {
+            throw new ApiException(409, "IDEMPOTENCY_CONFLICT",
+                    "Idempotency key was already used for a different trade");
+        }
+        return Optional.of(new TradeResult(200, row.getResponseBody(), true));
     }
 }

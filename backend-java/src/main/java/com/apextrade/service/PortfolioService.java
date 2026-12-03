@@ -3,12 +3,15 @@ package com.apextrade.service;
 import com.apextrade.entity.Position;
 import com.apextrade.entity.Portfolio;
 import com.apextrade.entity.Wallet;
+import com.apextrade.exception.ApiException;
 import com.apextrade.repository.PortfolioRepository;
 import com.apextrade.repository.PositionRepository;
 import com.apextrade.repository.WalletRepository;
+import com.apextrade.validation.TradeRules;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
 import java.math.BigDecimal;
@@ -21,16 +24,22 @@ public class PortfolioService {
     @Autowired private PortfolioRepository portfolioRepository;
     @Autowired private PositionRepository positionRepository;
     @Autowired private WalletRepository walletRepository;
+    @Autowired private RestTemplate restTemplate;
 
     @Value("${python.service.url}")
     private String pythonServiceUrl;
 
-    private final RestTemplate restTemplate = new RestTemplate();
-
     private BigDecimal fetchPrice(String symbol) {
         String url = pythonServiceUrl + "/price/" + symbol;
-        Map response = restTemplate.getForObject(url, Map.class);
-        return new BigDecimal(response.get("price").toString());
+        try {
+            Map<?, ?> response = restTemplate.getForObject(url, Map.class);
+            if (response == null) {
+                throw new ApiException(503, "UPSTREAM_INVALID_PRICE", "Market price is unavailable");
+            }
+            return TradeRules.validatePrice(response.get("price"));
+        } catch (RestClientException e) {
+            throw new ApiException(503, "UPSTREAM_UNAVAILABLE", "Market price service is unavailable");
+        }
     }
 
     public Map<String, Object> getPortfolio(UUID userId) {

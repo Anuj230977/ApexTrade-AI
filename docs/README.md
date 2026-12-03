@@ -14,7 +14,8 @@ This directory is the human-readable reference for ApexTrade AI. Source code rem
 
 ## Phase Reports
 
-- [P0-2 trade safety](phases/P0-2_TRADE_SAFETY.md) — current authoritative implementation report for trade validation, financial checks, database constraints, and PAPER-mode startup.
+- [P0-2 trade safety](phases/P0-2_TRADE_SAFETY.md) — trade validation, financial checks, database constraints, and PAPER-mode startup.
+- [P0-3 concurrency and transaction safety](phases/P0-3_CONCURRENCY_SAFETY.md) — locking, idempotency, transaction boundaries, HTTP timeouts, and integration-test plan.
 
 ## Product and Architecture Rules
 
@@ -32,8 +33,8 @@ ApexTrade AI distinguishes data from execution:
 |------|--------|
 | P0-1 build and branch baseline | Historical baseline recorded in project context |
 | P0-2 trade safety | Implemented; unit tests passed; Flyway V8 has not been executed against PostgreSQL, and other database/runtime validation is deferred |
-| P0-3 concurrency | Not implemented |
-| Docker runtime | Deferred while Docker Desktop is unavailable |
+| P0-3 concurrency | Implemented in this phase; verification results recorded in the P0-3 phase report |
+| Docker runtime | Testcontainers PostgreSQL 15 integration tests are opt-in (`*IT`) |
 
 ## Historical Documents
 
@@ -45,10 +46,10 @@ The following documents preserve older audit, incident, or UI-change context. Th
 
 ## Deferred Checks
 
-P0-2 documentation does not claim that migrations or constraints passed a live database run. The following remain deferred:
+Migrations V1–V9 were applied against PostgreSQL 15 in Testcontainers. The following remain deferred:
 
-- Executing Flyway migration V8 against PostgreSQL.
-- Database constraint integration tests.
-- Spring application startup test with `TRADING_MODE=PAPER` and non-PAPER modes.
+- Separate V8 constraint-enforcement tests and legacy dirty-row cleanup.
+- Spring application startup test with non-PAPER modes.
 - Docker Compose smoke testing.
-- P0-3 locking, idempotency, HTTP timeout, and concurrency work.
+- Frontend automated tests; `npm run lint` is currently blocked by a pre-existing ESLint config error.
+- Idempotency retention cleanup scheduling.

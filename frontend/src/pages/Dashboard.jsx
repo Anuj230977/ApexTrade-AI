@@ -30,8 +30,11 @@ export const Dashboard = () => {
   const [isHistoryLoading, setIsHistoryLoading] = useState(true);
   const [isSignalLoading, setIsSignalLoading] = useState(true);
 
-  // Track connection failures to notify sandbox backup active
+  // Track connection failures without changing the selected API mode
   const [isBackendOffline, setIsBackendOffline] = useState(false);
+  const [recordsError, setRecordsError] = useState(null);
+  const [historyError, setHistoryError] = useState(null);
+  const [signalError, setSignalError] = useState(null);
   const [activeSection, setActiveSection] = useState('terminal');
 
   const terminalSectionRef = useRef(null);
@@ -43,6 +46,7 @@ export const Dashboard = () => {
     setIsWalletLoading(true);
     setIsPortfolioLoading(true);
     setIsTransactionsLoading(true);
+    setRecordsError(null);
 
     try {
       const [walletRes, portfolioRes, transactionsRes] = await Promise.all([
@@ -55,21 +59,9 @@ export const Dashboard = () => {
       setPortfolio(portfolioRes);
       setTransactions(transactionsRes);
     } catch (err) {
-      console.warn('[Dashboard] Error gathering financial records. Using fallback mode.', err);
+      console.warn('[Dashboard] Error gathering financial records.', err);
       setIsBackendOffline(true);
-      
-      // Attempt once more to trigger local sandbox database fallback paths
-      try {
-        const walletRes = await api.wallet.getBalance();
-        const portfolioRes = await api.portfolio.getPortfolio();
-        const transactionsRes = await api.transactions.getTransactions();
-        
-        setWalletBalance(walletRes);
-        setPortfolio(portfolioRes);
-        setTransactions(transactionsRes);
-      } catch (innerErr) {
-        console.error('[Dashboard] Fatal Sandbox Fallback Failed', innerErr);
-      }
+      setRecordsError('The selected API is unavailable. Your current mode was not changed.');
     } finally {
       setIsWalletLoading(false);
       setIsPortfolioLoading(false);
@@ -81,33 +73,38 @@ export const Dashboard = () => {
   const fetchMarketData = async () => {
     setIsHistoryLoading(true);
     setIsSignalLoading(true);
+    setHistoryError(null);
+    setSignalError(null);
 
-    try {
-      const [historyRes, signalRes] = await Promise.all([
-        api.market.getHistory(symbol, period, interval),
-        api.market.getSignal(symbol),
-      ]);
+    const [historyResult, signalResult] = await Promise.allSettled([
+      api.market.getHistory(symbol, period, interval),
+      api.market.getSignal(symbol),
+    ]);
 
-      setHistoryData(historyRes.data || []);
-      setSignalData(signalRes);
-    } catch (err) {
-      console.warn(`[Dashboard] Error retrieving market details for ${symbol}. Using fallback mock data.`, err);
+    if (historyResult.status === 'fulfilled') {
+      setHistoryData(historyResult.value.data || []);
+    } else {
+      console.warn(`[Dashboard] Error retrieving price history for ${symbol}.`, historyResult.reason);
       setIsBackendOffline(true);
-
-      // Attempt once more to trigger local sandbox mock generator paths
-      try {
-        const historyRes = await api.market.getHistory(symbol, period, interval);
-        const signalRes = await api.market.getSignal(symbol);
-        
-        setHistoryData(historyRes.data || []);
-        setSignalData(signalRes);
-      } catch (innerErr) {
-        console.error('[Dashboard] Fatal Market Fallback Failed', innerErr);
-      }
-    } finally {
-      setIsHistoryLoading(false);
-      setIsSignalLoading(false);
+      setHistoryData([]);
+      setHistoryError(
+        historyResult.reason?.message || historyResult.reason?.error || 'Price history is unavailable.'
+      );
     }
+
+    if (signalResult.status === 'fulfilled') {
+      setSignalData(signalResult.value);
+    } else {
+      console.warn(`[Dashboard] Error retrieving AI signal for ${symbol}.`, signalResult.reason);
+      setIsBackendOffline(true);
+      setSignalData(null);
+      setSignalError(
+        signalResult.reason?.message || signalResult.reason?.error || 'AI signal is unavailable.'
+      );
+    }
+
+    setIsHistoryLoading(false);
+    setIsSignalLoading(false);
   };
 
   // Dispatchers
@@ -150,11 +147,11 @@ export const Dashboard = () => {
             <div className="flex items-center gap-2">
               <CloudOff size={16} className="animate-bounce" />
               <span>
-                <strong>System Information:</strong> Live Spring Boot API connection was offline or refused handshake. <strong>Local Sandbox Mode</strong> is now fully active so you can register, log in, trade assets, and explore charts seamlessly.
+                <strong>System Information:</strong> {recordsError || historyError || signalError || 'The selected API is unavailable.'} The current mode was preserved; no automatic switch to local demo mode occurred.
               </span>
             </div>
             <span className="text-[10px] bg-[#f59e0b]/15 px-2 py-0.5 rounded font-bold uppercase tracking-wider hidden md:inline">
-              Sandbox Active
+              API Unavailable
             </span>
           </div>
         )}
@@ -187,6 +184,7 @@ export const Dashboard = () => {
                 symbol={symbol}
                 historyData={historyData}
                 isLoading={isHistoryLoading}
+                error={historyError}
                 period={period}
                 interval={interval}
                 onPeriodChange={setPeriod}

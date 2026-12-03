@@ -28,12 +28,18 @@ export function setApiMode(mode) {
 const getToken = () => localStorage.getItem('apex_token');
 
 function logRequest(method, url, headers, body) {
+  const safeHeaders = Object.fromEntries(
+    Object.entries(headers).map(([name, value]) => {
+      const sensitive = ['authorization', 'idempotency-key'].includes(name.toLowerCase());
+      return [name, sensitive ? '[REDACTED]' : value];
+    })
+  );
   console.log(
     `%c[API OUTGOING REQUEST] %c${method} %c${url}`,
     'color: #38bdf8; font-weight: bold; background: #0f172a; padding: 2px 4px; border-radius: 4px;',
     'color: #f59e0b; font-weight: bold;',
     'color: #e2e8f0;',
-    { headers, body: body ? JSON.parse(JSON.stringify(body)) : undefined }
+    { headers: safeHeaders, body: body ? JSON.parse(JSON.stringify(body)) : undefined }
   );
 }
 
@@ -47,12 +53,13 @@ function logResponse(url, status, data, isSandbox = false) {
   );
 }
 
-async function request(method, path, body, isPublic = false) {
+async function request(method, path, body, isPublic = false, options = {}) {
   // FIXED: We no longer use window.location.origin. We use the fixed BASE_URL.
   const url = path.startsWith('http') ? path : `${BASE_URL}${path}`;
   
   const headers = {
     'Content-Type': 'application/json',
+    ...(options.headers || {}),
   };
 
   if (!isPublic) {
@@ -94,9 +101,14 @@ async function request(method, path, body, isPublic = false) {
     if (err && err.status) {
       throw err;
     }
-    console.warn(`[API Client] Live request failed, switching to sandbox fallback.`, err);
-    setApiMode('SANDBOX');
-    throw new Error('Backend offline, fallback initiated');
+    if (options.allowSandboxFallback === false) {
+      // The request may have reached the server. Never silently switch to sandbox
+      // after an unknown outcome; the caller must retry with the same idempotency key.
+      console.warn('[API Client] Trade request outcome is unknown; not switching to sandbox.', err);
+      throw { status: 0, code: 'NETWORK_ERROR', outcomeUnknown: true, message: 'Trade outcome is unknown' };
+    }
+    console.warn('[API Client] API request failed; selected mode was preserved.', err);
+    throw { status: 0, code: 'NETWORK_ERROR', message: 'The selected API is unavailable.' };
   }
 }
 
@@ -119,6 +131,12 @@ function getSandboxDb() {
 
 function saveSandboxDb(db) {
   localStorage.setItem('apex_sandbox_db', JSON.stringify(db));
+}
+
+async function hashSandboxPassword(password) {
+  const encoded = new TextEncoder().encode(password);
+  const digest = await crypto.subtle.digest('SHA-256', encoded);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 const STOCK_PRICES = {
@@ -153,7 +171,8 @@ export const api = {
             throw { status: 400, error: 'Email already exists' };
           }
           const userId = 'user_' + Math.random().toString(36).substr(2, 9);
-          const newUser = { id: userId, username, email, role: 'USER', createdAt: new Date().toISOString() };
+          const passwordDigest = await hashSandboxPassword(password);
+          const newUser = { id: userId, username, email, passwordDigest, role: 'LOCAL_DEMO', createdAt: new Date().toISOString() };
           db.users.push(newUser);
           db.wallets[userId] = { balance: 10000.00 };
           db.portfolios[userId] = { positions: [], cashBalance: 10000.00 };
@@ -173,7 +192,8 @@ export const api = {
         if (isUsingSandbox) {
           const db = getSandboxDb();
           const user = db.users.find((u) => u.email === email);
-          if (!user) {
+          const passwordDigest = user ? await hashSandboxPassword(password) : null;
+          if (!user || !user.passwordDigest || user.passwordDigest !== passwordDigest) {
             logResponse('/api/auth/login', 401, { error: 'Invalid email or password' }, true);
             throw { status: 401, error: 'Invalid email or password' };
           }
@@ -318,11 +338,15 @@ export const api = {
   },
 
   trade: {
-    async buy(symbol, quantity) {
+    async buy(symbol, quantity, idempotencyKey) {
+      const sandboxAtStart = isUsingSandbox;
       try {
-        return await request('POST', '/trade/buy', { symbol: symbol.toUpperCase(), quantity });
+        return await request('POST', '/trade/buy', { symbol: symbol.toUpperCase(), quantity }, false, {
+          headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {},
+          allowSandboxFallback: false,
+        });
       } catch (err) {
-        if (isUsingSandbox) {
+        if (sandboxAtStart) {
           const userId = localStorage.getItem('apex_user_id') || 'guest';
           const db = getSandboxDb();
           const wallet = db.wallets[userId] || { balance: 10000.00 };
@@ -356,11 +380,15 @@ export const api = {
       }
     },
 
-    async sell(symbol, quantity) {
+    async sell(symbol, quantity, idempotencyKey) {
+      const sandboxAtStart = isUsingSandbox;
       try {
-        return await request('POST', '/trade/sell', { symbol: symbol.toUpperCase(), quantity });
+        return await request('POST', '/trade/sell', { symbol: symbol.toUpperCase(), quantity }, false, {
+          headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {},
+          allowSandboxFallback: false,
+        });
       } catch (err) {
-        if (isUsingSandbox) {
+        if (sandboxAtStart) {
           const userId = localStorage.getItem('apex_user_id') || 'guest';
           const db = getSandboxDb();
           const wallet = db.wallets[userId] || { balance: 10000.00 };

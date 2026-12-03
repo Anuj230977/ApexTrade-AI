@@ -1,6 +1,20 @@
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo, useRef, useState, useEffect } from 'react';
 import { api, AVAILABLE_SYMBOLS } from '../services/api';
 import { Landmark, CheckCircle2, AlertTriangle, ChevronDown, Search } from 'lucide-react';
+
+function newIdempotencyKey() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+  throw new Error('Secure random number generation is unavailable');
+}
 
 export const TradingPanel = ({
   activeSymbol,
@@ -17,6 +31,8 @@ export const TradingPanel = ({
   const [message, setMessage] = useState(null);
   const [symbolQuery, setSymbolQuery] = useState(activeSymbol);
   const [isSymbolMenuOpen, setIsSymbolMenuOpen] = useState(false);
+  const inFlightRef = useRef(false);
+  const pendingKeyRef = useRef(null);
 
   const filteredSymbols = useMemo(() => {
     const query = symbolQuery.trim().toUpperCase();
@@ -61,33 +77,65 @@ export const TradingPanel = ({
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (quantity <= 0) return;
-    
+    if (inFlightRef.current) return;
+
+    inFlightRef.current = true;
     setIsExecuting(true);
     setMessage(null);
 
+    const signature = `${tradeType}:${activeSymbol.toUpperCase()}:${quantity}`;
+    let idempotencyKey;
+    if (pendingKeyRef.current && pendingKeyRef.current.signature === signature) {
+      idempotencyKey = pendingKeyRef.current.key;
+    } else {
+      try {
+        idempotencyKey = newIdempotencyKey();
+      } catch (err) {
+        console.error('Cannot generate a secure idempotency key', err);
+        setMessage({
+          type: 'error',
+          text: 'Secure random number generation is unavailable, so the order was not sent.',
+        });
+        inFlightRef.current = false;
+        setIsExecuting(false);
+        return;
+      }
+      pendingKeyRef.current = { key: idempotencyKey, signature };
+    }
+
     try {
       if (tradeType === 'BUY') {
-        const res = await api.trade.buy(activeSymbol, quantity);
+        const res = await api.trade.buy(activeSymbol, quantity, idempotencyKey);
         setMessage({
           type: 'success',
           text: `Successfully bought ${quantity} ${activeSymbol} at $${res.price.toFixed(2)} for a total of $${res.totalCost.toFixed(2)}`,
         });
       } else {
-        const res = await api.trade.sell(activeSymbol, quantity);
+        const res = await api.trade.sell(activeSymbol, quantity, idempotencyKey);
         setMessage({
           type: 'success',
           text: `Successfully sold ${quantity} ${activeSymbol} at $${res.price.toFixed(2)} for total proceeds of $${res.totalProceeds.toFixed(2)}`,
         });
       }
+      pendingKeyRef.current = null;
       onTradeSuccess();
       setQuantity(1); // Reset
     } catch (err) {
       console.error('Trade Execution Error', err);
+      const code = err?.code;
+      const definitiveClientError = err?.status === 400;
+      const payloadConflict = code === 'IDEMPOTENCY_CONFLICT' || code === 'INVALID_IDEMPOTENCY_KEY';
+      if (definitiveClientError || payloadConflict) {
+        pendingKeyRef.current = null;
+      }
       setMessage({
         type: 'error',
-        text: err?.error || err?.message || 'Transaction declined by exchange gateway.',
+        text: err?.outcomeUnknown
+          ? 'The trade outcome is unknown. Retry the same order to check it safely.'
+          : err?.error || err?.message || 'Transaction declined by exchange gateway.',
       });
     } finally {
+      inFlightRef.current = false;
       setIsExecuting(false);
     }
   };

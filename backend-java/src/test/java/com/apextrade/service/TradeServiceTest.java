@@ -1,10 +1,14 @@
 package com.apextrade.service;
 
-import com.apextrade.entity.*;
+import com.apextrade.dto.TradeResult;
+import com.apextrade.entity.TradeIdempotency;
 import com.apextrade.exception.ApiException;
-import com.apextrade.repository.*;
+import com.apextrade.repository.TradeIdempotencyRepository;
+import com.apextrade.validation.IdempotencyRules;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
 import java.lang.reflect.Field;
@@ -19,97 +23,166 @@ import static org.mockito.Mockito.*;
 
 class TradeServiceTest {
 
-    private WalletRepository walletRepository;
-    private PortfolioRepository portfolioRepository;
-    private PositionRepository positionRepository;
-    private TransactionRepository transactionRepository;
+    private TradeExecutionService executionService;
+    private TradeIdempotencyRepository idempotencyRepository;
     private RestTemplate restTemplate;
     private TradeService service;
 
     @BeforeEach
     void setup() throws Exception {
-        walletRepository = mock(WalletRepository.class);
-        portfolioRepository = mock(PortfolioRepository.class);
-        positionRepository = mock(PositionRepository.class);
-        transactionRepository = mock(TransactionRepository.class);
+        executionService = mock(TradeExecutionService.class);
+        idempotencyRepository = mock(TradeIdempotencyRepository.class);
         restTemplate = mock(RestTemplate.class);
-        service = new TradeService(walletRepository, portfolioRepository, positionRepository, transactionRepository, restTemplate);
+        service = new TradeService(executionService, idempotencyRepository, restTemplate);
         Field field = TradeService.class.getDeclaredField("pythonServiceUrl");
         field.setAccessible(true);
         field.set(service, "http://market");
     }
 
     @Test
-    void invalidBuyInputMakesNoRepositoryCalls() {
+    void invalidBuyInputMakesNoRepositoryOrUpstreamCalls() {
         ApiException exception = assertThrows(ApiException.class,
                 () -> service.buy(UUID.randomUUID(), "AAPL", BigDecimal.ZERO));
+
         assertEquals("INVALID_QUANTITY", exception.getCode());
-        verifyNoInteractions(walletRepository, portfolioRepository, positionRepository, transactionRepository, restTemplate);
+        verifyNoInteractions(executionService, idempotencyRepository, restTemplate);
     }
 
     @Test
-    void insufficientFundsMakesNoStateChange() {
-        UUID userId = UUID.randomUUID();
-        Wallet wallet = new Wallet();
-        wallet.setCashBalance(new BigDecimal("10.00"));
-        when(restTemplate.getForObject(anyString(), eq(Map.class))).thenReturn(java.util.Map.of("price", "100.00"));
-        when(walletRepository.findByUserId(userId)).thenReturn(Optional.of(wallet));
+    void invalidSymbolMakesNoRepositoryOrUpstreamCalls() {
+        ApiException exception = assertThrows(ApiException.class,
+                () -> service.buy(UUID.randomUUID(), "aapl1", BigDecimal.ONE));
 
-        assertThrows(ApiException.class,
-                () -> service.buy(userId, "AAPL", new BigDecimal("1")));
-
-        assertEquals(new BigDecimal("10.00"), wallet.getCashBalance());
-        verify(walletRepository, never()).save(any());
-        verify(positionRepository, never()).save(any());
-        verify(transactionRepository, never()).save(any());
+        assertEquals("INVALID_SYMBOL", exception.getCode());
+        verifyNoInteractions(executionService, idempotencyRepository, restTemplate);
     }
 
     @Test
-    void insufficientSharesMakesNoStateChange() throws Exception {
-        UUID userId = UUID.randomUUID();
-        UUID portfolioId = UUID.randomUUID();
-        Portfolio portfolio = new Portfolio();
-        portfolio.setId(portfolioId);
-        Position position = new Position();
-        position.setQuantity(new BigDecimal("1.0000"));
-        Wallet wallet = new Wallet();
-        wallet.setCashBalance(new BigDecimal("100.00"));
+    void invalidIdempotencyKeyFailsBeforePriceFetch() {
+        ApiException exception = assertThrows(ApiException.class,
+                () -> service.buy(UUID.randomUUID(), "AAPL", BigDecimal.ONE, "bad key"));
 
-        when(restTemplate.getForObject(anyString(), eq(Map.class))).thenReturn(java.util.Map.of("price", "10.00"));
-        when(portfolioRepository.findByUserId(userId)).thenReturn(Optional.of(portfolio));
-        when(positionRepository.findByPortfolioIdAndSymbol(portfolioId, "AAPL")).thenReturn(Optional.of(position));
-        when(walletRepository.findByUserId(userId)).thenReturn(Optional.of(wallet));
-
-        assertThrows(ApiException.class,
-                () -> service.sell(userId, "aapl", new BigDecimal("2")));
-
-        assertEquals(new BigDecimal("1.0000"), position.getQuantity());
-        assertEquals(new BigDecimal("100.00"), wallet.getCashBalance());
-        verify(positionRepository, never()).save(any());
-        verify(positionRepository, never()).delete(any());
-        verify(walletRepository, never()).save(any());
+        assertEquals("INVALID_IDEMPOTENCY_KEY", exception.getCode());
+        verifyNoInteractions(executionService, idempotencyRepository, restTemplate);
     }
 
     @Test
-    void fullSellDeletesPosition() {
+    void fastPathReplaySkipsPriceFetchAndExecution() {
         UUID userId = UUID.randomUUID();
-        UUID portfolioId = UUID.randomUUID();
-        Portfolio portfolio = new Portfolio();
-        portfolio.setId(portfolioId);
-        Position position = new Position();
-        position.setQuantity(new BigDecimal("2.0000"));
-        Wallet wallet = new Wallet();
-        wallet.setCashBalance(new BigDecimal("100.00"));
+        String key = "key-1";
+        String hash = IdempotencyRules.canonicalHash("BUY", "AAPL", new BigDecimal("1"));
+        TradeIdempotency row = row(userId, key, hash, "BUY", "{\"symbol\":\"AAPL\"}");
+        when(idempotencyRepository.findByUserIdAndIdempotencyKey(userId, key)).thenReturn(Optional.of(row));
 
-        when(restTemplate.getForObject(anyString(), eq(Map.class))).thenReturn(java.util.Map.of("price", "10.00"));
-        when(portfolioRepository.findByUserId(userId)).thenReturn(Optional.of(portfolio));
-        when(positionRepository.findByPortfolioIdAndSymbol(portfolioId, "AAPL")).thenReturn(Optional.of(position));
-        when(walletRepository.findByUserId(userId)).thenReturn(Optional.of(wallet));
+        TradeResult result = service.buy(userId, " aapl ", new BigDecimal("1"), key);
 
-        service.sell(userId, " aapl ", new BigDecimal("2"));
+        assertTrue(result.replayed());
+        assertEquals("{\"symbol\":\"AAPL\"}", result.body());
+        verifyNoInteractions(restTemplate, executionService);
+    }
 
-        verify(positionRepository).delete(position);
-        verify(positionRepository, never()).save(position);
-        assertEquals(new BigDecimal("120.00"), wallet.getCashBalance());
+    @Test
+    void fastPathHashMismatchReturnsIdempotencyConflict() {
+        UUID userId = UUID.randomUUID();
+        String key = "key-1";
+        String otherHash = IdempotencyRules.canonicalHash("BUY", "AAPL", new BigDecimal("2"));
+        TradeIdempotency row = row(userId, key, otherHash, "BUY", "{}");
+        when(idempotencyRepository.findByUserIdAndIdempotencyKey(userId, key)).thenReturn(Optional.of(row));
+
+        ApiException exception = assertThrows(ApiException.class,
+                () -> service.buy(userId, "AAPL", new BigDecimal("1"), key));
+
+        assertEquals(409, exception.getStatus());
+        assertEquals("IDEMPOTENCY_CONFLICT", exception.getCode());
+        verifyNoInteractions(restTemplate, executionService);
+    }
+
+    @Test
+    void fastPathIncompleteRowReturnsIdempotencyConflict() {
+        UUID userId = UUID.randomUUID();
+        String key = "key-1";
+        String hash = IdempotencyRules.canonicalHash("BUY", "AAPL", new BigDecimal("1"));
+        TradeIdempotency row = row(userId, key, hash, "BUY", null);
+        when(idempotencyRepository.findByUserIdAndIdempotencyKey(userId, key)).thenReturn(Optional.of(row));
+
+        ApiException exception = assertThrows(ApiException.class,
+                () -> service.buy(userId, "AAPL", new BigDecimal("1"), key));
+
+        assertEquals("IDEMPOTENCY_CONFLICT", exception.getCode());
+        verifyNoInteractions(restTemplate, executionService);
+    }
+
+    @Test
+    void upstreamFailureRechecksIdempotencyAndReplaysCommittedWinner() {
+        UUID userId = UUID.randomUUID();
+        String key = "key-1";
+        String hash = IdempotencyRules.canonicalHash("BUY", "AAPL", new BigDecimal("1"));
+        TradeIdempotency row = row(userId, key, hash, "BUY", "{\"winner\":true}");
+        when(idempotencyRepository.findByUserIdAndIdempotencyKey(userId, key))
+                .thenReturn(Optional.empty(), Optional.of(row));
+        when(restTemplate.getForObject(anyString(), eq(Map.class)))
+                .thenThrow(new RestClientException("down"));
+
+        TradeResult result = service.buy(userId, "AAPL", new BigDecimal("1"), key);
+
+        assertTrue(result.replayed());
+        assertEquals("{\"winner\":true}", result.body());
+        verifyNoInteractions(executionService);
+    }
+
+    @Test
+    void upstreamFailureWithoutWinnerPropagatesServiceUnavailable() {
+        UUID userId = UUID.randomUUID();
+        String key = "key-1";
+        when(idempotencyRepository.findByUserIdAndIdempotencyKey(userId, key))
+                .thenReturn(Optional.empty());
+        when(restTemplate.getForObject(anyString(), eq(Map.class)))
+                .thenThrow(new RestClientException("down"));
+
+        ApiException exception = assertThrows(ApiException.class,
+                () -> service.buy(userId, "AAPL", new BigDecimal("1"), key));
+
+        assertEquals("UPSTREAM_UNAVAILABLE", exception.getCode());
+        verifyNoInteractions(executionService);
+    }
+
+    @Test
+    void priceIsFetchedBeforeExecution() {
+        UUID userId = UUID.randomUUID();
+        when(restTemplate.getForObject(anyString(), eq(Map.class)))
+                .thenReturn(Map.of("price", "100.00"));
+        when(executionService.applyBuy(eq(userId), eq("AAPL"), any(), any(), isNull(), isNull()))
+                .thenReturn(new TradeResult(200, "{}", false));
+
+        service.buy(userId, "AAPL", new BigDecimal("1"));
+
+        InOrder order = inOrder(restTemplate, executionService);
+        order.verify(restTemplate).getForObject(anyString(), eq(Map.class));
+        order.verify(executionService).applyBuy(eq(userId), eq("AAPL"), any(), any(), isNull(), isNull());
+    }
+
+    @Test
+    void threeArgOverloadDelegatesWithNullKey() {
+        UUID userId = UUID.randomUUID();
+        when(restTemplate.getForObject(anyString(), eq(Map.class)))
+                .thenReturn(Map.of("price", "100.00"));
+        when(executionService.applySell(eq(userId), eq("AAPL"), any(), any(), isNull(), isNull()))
+                .thenReturn(new TradeResult(200, "{}", false));
+
+        service.sell(userId, "AAPL", new BigDecimal("1"));
+
+        verify(executionService).applySell(eq(userId), eq("AAPL"), any(), any(), isNull(), isNull());
+        verifyNoInteractions(idempotencyRepository);
+    }
+
+    private TradeIdempotency row(UUID userId, String key, String hash, String operation, String body) {
+        TradeIdempotency row = new TradeIdempotency();
+        row.setUserId(userId);
+        row.setIdempotencyKey(key);
+        row.setRequestHash(hash);
+        row.setOperation(operation);
+        row.setResponseStatus(body == null ? null : 200);
+        row.setResponseBody(body);
+        return row;
     }
 }

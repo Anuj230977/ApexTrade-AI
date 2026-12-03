@@ -50,7 +50,6 @@ export const AuthProvider = ({ children }) => {
   }, [token]);
 
   const login = async (email, password) => {
-    setIsLoading(true);
     try {
       const res = await api.auth.login(email, password);
       localStorage.setItem('apex_token', res.token);
@@ -62,20 +61,15 @@ export const AuthProvider = ({ children }) => {
       return res;
     } catch (err) {
       throw err;
-    } finally {
-      setIsLoading(false);
     }
   };
 
   const register = async (username, email, password) => {
-    setIsLoading(true);
     try {
       const res = await api.auth.register(username, email, password);
       return res;
     } catch (err) {
       throw err;
-    } finally {
-      setIsLoading(false);
     }
   };
 

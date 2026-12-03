@@ -9,11 +9,18 @@ services:
       POSTGRES_PASSWORD: apextrade_pass
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
     networks:
       - trading-net
 
   python-service:
     build: ./backend-python
+    env_file:
+      - ./backend-python/.env
     ports:
       - "8000:8000"
     networks:
@@ -24,9 +31,14 @@ services:
     ports:
       - "8080:8080"
     depends_on:
-      - python-service
-      - postgres
+      python-service:
+        condition: service_started
+      postgres:
+        condition: service_healthy
     environment:
+      DB_URL: ${DB_URL:-jdbc:postgresql://postgres:5432/apextrade}
+      DB_USER: ${DB_USER:-apextrade_user}
+      DB_PASS: ${DB_PASS:-apextrade_pass}
       PYTHON_SERVICE_URL: http://python-service:8000
     networks:
       - trading-net

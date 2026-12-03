@@ -52,7 +52,7 @@ export const Navbar = ({ activeSection = 'terminal', onSectionNavigate }) => {
         <button
           type="button"
           disabled
-          title="Connection mode follows the live backend and automatic fallback only."
+          title="Live backend and local demo mode are separate environments."
           className={`flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-mono font-bold border transition cursor-default ${
             apiMode === 'LIVE'
               ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'

@@ -2,6 +2,8 @@ package com.apextrade.exception;
 
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -45,6 +47,18 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ErrorResponse> handleIntegrity(DataIntegrityViolationException ex, HttpServletRequest request) {
         ErrorResponse body = response(request, 409, "DATA_INTEGRITY_VIOLATION", "The trade conflicts with financial state", Map.of());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
+    }
+
+    @ExceptionHandler(PessimisticLockingFailureException.class)
+    public ResponseEntity<ErrorResponse> handleLockConflict(PessimisticLockingFailureException ex, HttpServletRequest request) {
+        ErrorResponse body = response(request, 409, "TRADE_CONFLICT", "The trade conflicts with another active trade", Map.of());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
+    }
+
+    @ExceptionHandler(QueryTimeoutException.class)
+    public ResponseEntity<ErrorResponse> handleQueryTimeout(QueryTimeoutException ex, HttpServletRequest request) {
+        ErrorResponse body = response(request, 409, "TRADE_CONFLICT", "The trade conflicts with another active trade", Map.of());
         return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
     }
 

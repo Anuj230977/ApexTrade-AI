@@ -31,7 +31,7 @@ const CandleLayer = ({ xAxisMap, yAxisMap, data }) => {
         const yClose = yScale(item.close);
         const yHigh = yScale(item.high);
         const yLow = yScale(item.low);
-        if ([xCenter, yOpen, yClose, yHigh, yLow].some((value) => Number.isNaN(value))) {
+        if (![xCenter, yOpen, yClose, yHigh, yLow].every(Number.isFinite)) {
           return null;
         }
         const rising = item.close >= item.open;
@@ -71,6 +71,7 @@ export const CandleChart = ({
   symbol,
   historyData,
   isLoading,
+  error,
   period,
   interval,
   onPeriodChange,
@@ -93,6 +94,13 @@ export const CandleChart = ({
   const priceDiff = lastPrice - firstPrice;
   const pctChange = firstPrice > 0 ? (priceDiff / firstPrice) * 100 : 0;
   const isPositive = priceDiff >= 0;
+  const yDomain = useMemo(() => {
+    const values = chartData
+      .flatMap((item) => [item.low, item.high])
+      .filter((value) => Number.isFinite(value));
+    if (values.length === 0) return ['auto', 'auto'];
+    return [Math.min(...values), Math.max(...values)];
+  }, [chartData]);
 
   const CustomTooltip = ({ active, payload }) => {
     if (active && payload && payload.length) {
@@ -146,13 +154,17 @@ export const CandleChart = ({
       <div className="flex-1 w-full relative" style={{ minHeight: '420px' }}>
         {isLoading ? (
           <div className="absolute inset-0 flex items-center justify-center bg-[#1e293b]/70 z-10"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500"></div></div>
+        ) : error ? (
+          <div className="absolute inset-0 flex items-center justify-center px-6 text-center text-sm font-mono text-rose-400">{error}</div>
+        ) : chartData.length === 0 ? (
+          <div className="absolute inset-0 flex items-center justify-center px-6 text-center text-sm font-mono text-slate-400">No candle data is available for this symbol and period.</div>
         ) : null}
 
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={chartData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.3} vertical={false} />
             <XAxis dataKey="date" stroke="#64748b" fontSize={10} tickLine={false} axisLine={false} />
-            <YAxis domain={['auto', 'auto']} stroke="#64748b" fontSize={10} tickLine={false} axisLine={false} orientation="right" tickFormatter={(val) => `$${val}`} />
+            <YAxis domain={yDomain} stroke="#64748b" fontSize={10} tickLine={false} axisLine={false} orientation="right" tickFormatter={(val) => `$${val}`} />
             <Tooltip content={<CustomTooltip />} />
 
             {chartType === 'candle' ? (

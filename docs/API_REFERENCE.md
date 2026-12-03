@@ -68,6 +68,22 @@ A successful response includes:
 
 A full sell removes the position row instead of storing zero quantity.
 
+### Idempotency (`Idempotency-Key`)
+
+Both trade endpoints accept an optional `Idempotency-Key` request header.
+
+- Format: 1–100 characters matching `^[A-Za-z0-9._~-]+$`.
+- Scope: per authenticated user. The same key used by two users is independent.
+- A key identifies one logical trade request: method (BUY/SELL), normalized symbol, and quantity.
+- Only successful (`200`) responses are stored. A failed trade rolls back and leaves the key retryable.
+- Repeating a request with the same key and the same payload replays the stored response without fetching a new price or mutating state.
+- Replaying a request adds the response header `Idempotency-Replayed: true`. The response body is byte-identical to the original.
+- Reusing a key with a different operation, symbol, or quantity returns `409 IDEMPOTENCY_CONFLICT`.
+- A replayed `remainingBalance` is the balance at the time of the original trade, not the current balance. Clients should refetch the portfolio after any successful response.
+- Rows are retained for 7 days. Automated cleanup is not implemented; clients must not reuse a key after that window.
+
+When the header is absent, no deduplication is performed and a retry can execute twice.
+
 ## Python API
 
 ### `GET /price/{symbol}`
@@ -118,6 +134,9 @@ Trade and validation errors use JSON with these fields:
 | `UPSTREAM_UNAVAILABLE` | 503 | Python market-data call failed |
 | `DATA_INTEGRITY_VIOLATION` | 409 | A database constraint or integrity rule rejected a write |
 | `INTERNAL_ERROR` | 500 | Unexpected server-side failure |
+| `INVALID_IDEMPOTENCY_KEY` | 400 | `Idempotency-Key` blank, oversized, invalid characters, or sent more than once |
+| `IDEMPOTENCY_CONFLICT` | 409 | Same key reused with a different payload, or an incomplete stored row |
+| `TRADE_CONFLICT` | 409 | Lock timeout, deadlock, or lock-wait cancellation while serializing a trade |
 
 P0-2 does not change authentication error behavior or global Jackson unknown-field behavior.
 
@@ -125,5 +144,6 @@ P0-2 does not change authentication error behavior or global Jackson unknown-fie
 
 - Prices are validated as positive `BigDecimal` values and normalized to scale 2 for trades.
 - The application startup guard requires `TRADING_MODE=PAPER` or its default.
-- P0-3 concurrency and idempotency behavior is not yet implemented.
-- The documented error mappings are source-implemented but no live HTTP integration test was run in P0-2.
+- Trades for one user are serialized with a pessimistic lock on that user's portfolio row. Lock waits are bounded at 3 seconds and map to `409 TRADE_CONFLICT`.
+- Outbound market-data calls use a shared HTTP client with 2-second connect and 10-second read timeouts.
+- The documented error mappings are source-implemented; live HTTP integration results are recorded in `docs/phases/P0-3_CONCURRENCY_SAFETY.md`.

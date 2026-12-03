@@ -25,12 +25,14 @@ The P0-2 unit suite passed 14 tests. V8 and runtime integration checks remain de
 
 ## Main Components
 
-- `TradeController`: validates `TradeRequest` and obtains the authenticated user principal.
-- `TradeService`: validates, fetches market price, checks funds/shares, and mutates virtual state.
+- `TradeController`: validates `TradeRequest`, reads the optional `Idempotency-Key`, and obtains the authenticated user principal.
+- `TradeService`: non-transactional orchestrator; validates input, handles idempotent replay, fetches market price, then delegates to the write service.
+- `TradeExecutionService`: transactional write boundary; claims the idempotency key, locks the portfolio row, checks funds/shares, mutates virtual state, and serializes the response.
+- `IdempotencyRules`: key validation and canonical request hashing.
 - `TradeRules`: symbol, quantity, and price invariants.
-- `GlobalExceptionHandler`: JSON error envelope and typed HTTP mappings.
+- `GlobalExceptionHandler`: JSON error envelope and typed HTTP mappings, including lock conflicts.
 - `TradingModeGuard`: startup enforcement for PAPER mode.
-- `AppConfig`: Spring bean configuration, including `RestTemplate`.
+- `AppConfig`: Spring bean configuration, including the shared timeout-bounded `RestTemplate`.
 - JPA entities/repositories: PostgreSQL persistence.
 - Flyway: versioned schema migrations.
 - `JwtAuthFilter` and `JwtUtil`: pre-existing JWT authentication components that protect endpoints; these components are separate from P0-2 trade-safety changes.
@@ -101,21 +103,21 @@ A non-PAPER value is an invalid configuration and should fail Spring startup.
 
 ## Transactions and Concurrency
 
-The buy/sell methods use `@Transactional`. P0-2 uses it for atomic wallet/position/transaction method behavior and rollback.
+`TradeExecutionService` is the single transactional write boundary for trades. `TradeService` fetches the market price before that boundary, so no JDBC connection is held during outbound HTTP.
 
-P0-3 work remains outstanding:
+P0-3 adds:
 
-- Pessimistic or optimistic locking for wallet/position read-modify-write operations.
-- Concurrent trade tests.
-- Idempotency key and duplicate-trade prevention.
-- HTTP timeout configuration for the market-price call.
+- A pessimistic `SELECT ... FOR UPDATE` lock on the authenticated user's portfolio row, serializing all trade mutations for that user.
+- A transaction-local 3-second `lock_timeout`; lock waits map to `409 TRADE_CONFLICT`.
+- Idempotency claim and replay keyed by `(user_id, idempotency_key)`.
+- Response serialization inside the transaction, so serialization failure rolls back the trade.
+
+Invariant: future writers of a user's wallet, positions, or trade transactions must first lock that user's portfolio row. If wallet or position locks are added, use the order `portfolio -> wallet -> position`.
 
 `@Transactional` alone does not guarantee concurrency safety or idempotency.
 
 ## Test and Build Status
 
-Unit tests: 14 passed, 0 failed, 0 errors, 0 skipped.
+See `docs/phases/P0-3_CONCURRENCY_SAFETY.md` for the latest executed results. Unit tests run with `mvn test`; PostgreSQL 15 integration tests are named `*IT` and run with `mvn -Dtest='*IT' test` when Docker is available.
 
-`mvn package`: successful.
-
-Database, Docker, live startup, and HTTP integration checks were deferred because Docker Desktop/PostgreSQL were unavailable.
+Database, Docker, live startup, and HTTP integration checks are executed when Docker is available and recorded in the phase report.
