@@ -16,6 +16,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
 SYMBOL_PATTERN = re.compile(r'^[A-Z]{1,10}$')
 
 def validate_symbol(symbol: str):
