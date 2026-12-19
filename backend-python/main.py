@@ -4,7 +4,7 @@ import yfinance as yf
 import re
 from rag.news_fetcher import fetch_news
 from rag.vector_store import store_articles, query_relevant_news
-from rag.signal_generator import generate_signal
+from rag.signal_generator import generate_signal, SignalGenerationError
 
 app = FastAPI()
 
@@ -103,5 +103,21 @@ def get_signal(symbol: str):
         return signal
     except HTTPException:
         raise
+    except SignalGenerationError as e:
+        raise HTTPException(
+            status_code=e.status_code,
+            detail={
+                "code": "SIGNAL_GENERATION_FAILED",
+                "message": str(e),
+            },
+        )
     except Exception as e:
-        raise HTTPException(status_code=503, detail=f"Signal generation failed: {str(e)}")
+        # Upstream pipeline failure (news/RAG). Report the stage type only,
+        # never raw payloads, provider bodies, or credentials.
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "SIGNAL_PIPELINE_FAILED",
+                "message": f"Signal pipeline failed at {type(e).__name__}",
+            },
+        )

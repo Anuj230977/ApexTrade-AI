@@ -96,7 +96,6 @@ export const Dashboard = () => {
       setSignalData(signalResult.value);
     } else {
       console.warn(`[Dashboard] Error retrieving AI signal for ${symbol}.`, signalResult.reason);
-      setIsBackendOffline(true);
       setSignalData(null);
       setSignalError(
         signalResult.reason?.message || signalResult.reason?.error || 'AI signal is unavailable.'
@@ -224,6 +223,7 @@ export const Dashboard = () => {
                 symbol={symbol}
                 signalData={signalData}
                 isLoading={isSignalLoading}
+                error={signalError}
               />
             </div>
           </div>

@@ -4,10 +4,11 @@ export const SignalIntelligence = ({
   symbol,
   signalData,
   isLoading,
+  error,
 }) => {
   if (isLoading) {
     return (
-      <div className="bg-[#1e293b] border border-[#334155] rounded-lg p-5 flex flex-col h-full animate-pulse self-start" id="signal-loading">
+      <div className="flex h-full animate-pulse flex-col self-start rounded-xl border border-line/60 bg-surface-2/60 p-5" id="signal-loading">
         <div className="flex items-center justify-between mb-4">
           <div className="h-4 bg-[#334155] w-1/3 rounded"></div>
           <div className="h-5 bg-[#334155] w-8 rounded"></div>
@@ -28,9 +29,25 @@ export const SignalIntelligence = ({
     );
   }
 
+  if (!signalData && error) {
+    return (
+      <div
+        className="flex h-full flex-col items-center justify-center self-start rounded-xl border border-warn/30 bg-warn/10 p-5 text-center"
+        id="signal-error"
+      >
+        <ShieldAlert size={40} className="mb-2 text-warn" />
+        <h3 className="text-sm font-semibold text-white">AI Signal Unavailable</h3>
+        <p className="mt-1 text-xs leading-relaxed text-ink-muted">{error}</p>
+        <p className="mt-3 font-mono text-[10px] uppercase tracking-wider text-ink-faint">
+          {symbol} · price history unaffected
+        </p>
+      </div>
+    );
+  }
+
   if (!signalData) {
     return (
-      <div className="bg-[#1e293b] border border-[#334155] rounded-lg p-5 flex flex-col items-center justify-center text-center h-full self-start" id="signal-empty">
+      <div className="flex h-full flex-col items-center justify-center self-start rounded-xl border border-line/60 bg-surface-2/60 p-5 text-center" id="signal-empty">
         <HelpCircle size={40} className="text-[#64748b] mb-2" />
         <h3 className="text-sm font-semibold text-white">No AI Signal Loaded</h3>
         <p className="text-xs text-[#94a3b8] mt-1">Select a ticker to analyze with ApexTrade AI</p>
@@ -59,14 +76,18 @@ export const SignalIntelligence = ({
   }
 
   // Circular progress calculations for confidence
-  const pctConfidence = Math.min(Math.max(confidence * 100, 0), 100);
+  const confidenceScore =
+    typeof confidence === 'number'
+      ? confidence
+      : { HIGH: 0.9, MEDIUM: 0.6, LOW: 0.3 }[String(confidence).toUpperCase()] ?? 0;
+  const pctConfidence = Math.min(Math.max(confidenceScore * 100, 0), 100);
   const radius = 24;
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset = circumference - (pctConfidence / 100) * circumference;
 
   return (
     <div
-      className={`bg-[#1e293b] border border-[#334155] rounded-lg p-5 flex flex-col h-full self-start transition-all duration-300 ${glowColor}`}
+      className={`flex h-full flex-col self-start rounded-xl border border-line/60 bg-surface-2/60 p-5 shadow-[0_24px_60px_-48px_rgba(0,0,0,0.95)] backdrop-blur-sm transition-all duration-300 ${glowColor}`}
       id="signal-intelligence-card"
     >
       {/* Card Header */}
