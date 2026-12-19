@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect } from 'react';
 import { api, getApiMode, setApiMode } from '../services/api';
+import { isTradeSubmissionActive } from '../services/tradeActivity';
 
 const AuthContext = createContext(null);
 
@@ -19,13 +20,6 @@ export const AuthProvider = ({ children }) => {
 
     return () => window.removeEventListener('apex-api-mode-changed', syncApiMode);
   }, []);
-
-  const toggleApiMode = () => {
-    const nextMode = apiMode === 'LIVE' ? 'SANDBOX' : 'LIVE';
-    setApiMode(nextMode);
-    setApiModeState(nextMode);
-    localStorage.setItem('apex_api_mode', nextMode);
-  };
 
   const refreshProfile = async () => {
     if (!token) return;
@@ -85,6 +79,31 @@ export const AuthProvider = ({ children }) => {
 
   const isAuthenticated = !!token;
 
+  /**
+   * Switch the API environment and clear authentication state.
+   *
+   * - Uses setApiMode() so the API layer flag and localStorage stay in sync.
+   * - Refuses while an order submission is in flight.
+   * - Never transfers or merges accounts/balances; the sandbox database and
+   *   backend records are left untouched.
+   */
+  const switchApiMode = (nextMode) => {
+    if (nextMode !== 'LIVE' && nextMode !== 'SANDBOX') return false;
+    if (nextMode === apiMode) return false;
+    if (isTradeSubmissionActive()) return false;
+
+    setApiMode(nextMode);
+    setApiModeState(nextMode);
+    logout();
+    return true;
+  };
+
+  // Kept for backwards compatibility; delegates to the guarded switch path.
+  const toggleApiMode = () => {
+    const nextMode = apiMode === 'LIVE' ? 'SANDBOX' : 'LIVE';
+    return switchApiMode(nextMode);
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -99,6 +118,7 @@ export const AuthProvider = ({ children }) => {
         logout,
         refreshProfile,
         apiMode,
+        switchApiMode,
         toggleApiMode,
       }}
     >

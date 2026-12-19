@@ -1,4 +1,14 @@
-import { Briefcase, ArrowUpRight, ArrowDownRight, RefreshCw } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Briefcase, RefreshCw, Wallet } from 'lucide-react';
+import { Card, CardHeader } from './ui/Card';
+
+const money = (value) => {
+  const n = Number(value) || 0;
+  const sign = n < 0 ? '-' : '';
+  return `${sign}$${Math.abs(n).toLocaleString(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+};
 
 export const PortfolioTable = ({
   portfolio,
@@ -9,99 +19,66 @@ export const PortfolioTable = ({
 }) => {
   if (isLoading) {
     return (
-      <div className="bg-[#1e293b] border border-[#334155] rounded-lg p-5 flex flex-col h-full animate-pulse self-start" id="portfolio-loading">
-        <div className="flex justify-between items-center mb-4">
-          <div className="h-4 bg-[#334155] w-1/4 rounded"></div>
-          <div className="h-4 bg-[#334155] w-8 rounded"></div>
+      <Card id="portfolio-loading" className="overflow-hidden">
+        <div className="flex items-center justify-between border-b border-line/50 px-5 py-4">
+          <div className="h-4 w-32 animate-pulse rounded bg-line/50" />
+          <div className="h-7 w-7 animate-pulse rounded bg-line/50" />
         </div>
-        <div className="grid grid-cols-3 gap-4 mb-5">
-          <div className="h-14 bg-[#334155] rounded"></div>
-          <div className="h-14 bg-[#334155] rounded"></div>
-          <div className="h-14 bg-[#334155] rounded"></div>
+        <div className="space-y-2 p-5">
+          <div className="h-10 animate-pulse rounded bg-line/40" />
+          <div className="h-10 animate-pulse rounded bg-line/40" />
+          <div className="h-10 animate-pulse rounded bg-line/40" />
         </div>
-        <div className="space-y-2 flex-1">
-          <div className="h-10 bg-[#334155] w-full rounded"></div>
-          <div className="h-10 bg-[#334155] w-full rounded"></div>
-          <div className="h-10 bg-[#334155] w-full rounded"></div>
-        </div>
-      </div>
+      </Card>
     );
   }
 
-  const positions = portfolio?.positions || [];
-  const cashBalance = portfolio?.cashBalance || 0;
-  const totalValue = portfolio?.totalValue || 0;
-  const totalReturnPercent = portfolio?.totalReturnPercent || 0;
-
-  // Calculate total P&L manually from positions to ensure 100% precision
-  const totalPnL = positions.reduce((acc, pos) => acc + pos.unrealizedPnL, 0);
-  const isPortfolioPositive = totalPnL >= 0;
+  const positions = Array.isArray(portfolio?.positions) ? portfolio.positions : [];
+  const selectedSymbol = (activeSymbol || '').toUpperCase();
 
   return (
-    <div className="bg-[#1e293b] border border-[#334155] rounded-lg p-5 flex flex-col h-full self-start" id="portfolio-card">
-      {/* Portfolio Header */}
-      <div className="flex items-center justify-between border-b border-[#334155]/50 pb-3 mb-4">
-        <div className="flex items-center gap-2">
-          <Briefcase size={16} className="text-[#3b82f6]" />
-          <h3 className="text-sm font-bold uppercase tracking-wider text-[#94a3b8]">
-            Asset Portfolio & P&L Engine
-          </h3>
-        </div>
-        <button
-          onClick={onRefresh}
-          className="p-1 text-[#94a3b8] hover:text-white hover:bg-[#334155] rounded transition"
-          title="Refresh Portfolio"
-        >
-          <RefreshCw size={13} />
-        </button>
-      </div>
-
-      {/* Primary Analytics Row */}
-      <div className="grid grid-cols-3 gap-3 mb-5">
-        <div className="bg-[#0f172a] border border-[#334155]/60 rounded-md p-3 font-mono">
-          <span className="text-xs text-[#64748b] uppercase tracking-wider block">Total Net Value</span>
-          <span className="text-white text-lg font-extrabold leading-none mt-1.5 block">
-            ${totalValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-          </span>
-        </div>
-        <div className="bg-[#0f172a] border border-[#334155]/60 rounded-md p-3 font-mono">
-          <span className="text-xs text-[#64748b] uppercase tracking-wider block">Total Return</span>
-          <span
-            className={`text-lg font-extrabold leading-none mt-1.5 flex items-center gap-0.5 ${
-              isPortfolioPositive ? 'text-[#10b981]' : 'text-[#ef4444]'
-            }`}
+    <Card id="portfolio-card" className="overflow-hidden">
+      <CardHeader
+        title="Holdings"
+        subtitle="Open positions and live P&L"
+        icon={Briefcase}
+        action={
+          <button
+            type="button"
+            onClick={onRefresh}
+            className="grid h-8 w-8 place-items-center rounded-lg border border-line/60 bg-surface/60 text-ink-muted transition hover:text-ink"
+            title="Refresh portfolio"
+            aria-label="Refresh portfolio"
           >
-            {isPortfolioPositive ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}
-            {isPortfolioPositive ? '+' : ''}
-            {totalReturnPercent.toFixed(2)}%
-          </span>
-        </div>
-        <div className="bg-[#0f172a] border border-[#334155]/60 rounded-md p-3 font-mono">
-          <span className="text-xs text-[#64748b] uppercase tracking-wider block">Wallet Reserve</span>
-          <span className="text-slate-300 text-lg font-extrabold leading-none mt-1.5 block">
-            ${cashBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-          </span>
-        </div>
-      </div>
+            <RefreshCw size={13} />
+          </button>
+        }
+      />
 
-      {/* Positions Inventory Table */}
-      <div className="flex-1 overflow-x-auto min-h-[180px]">
+      <div className="overflow-x-auto">
         {positions.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-10 text-center h-full">
-            <p className="text-sm text-[#64748b] font-mono">No active asset allocations held in record</p>
-            <p className="text-xs text-[#475569] font-mono mt-1">Execute a BUY order to secure positions</p>
+          <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
+            <div className="grid h-12 w-12 place-items-center rounded-xl border border-line/60 bg-surface/60 text-ink-faint">
+              <Wallet size={20} />
+            </div>
+            <p className="mt-3 text-sm font-medium text-ink-muted">
+              No open positions
+            </p>
+            <p className="mt-1 text-xs text-ink-faint">
+              Execute a BUY order to start building your portfolio.
+            </p>
           </div>
         ) : (
-          <table className="w-full text-left text-sm font-mono">
-            <thead>
-              <tr className="border-b border-[#334155] text-[#64748b] text-xs font-bold uppercase tracking-wider">
-                <th className="pb-2">Symbol</th>
-                <th className="pb-2 text-right">Quantity</th>
-                <th className="pb-2 text-right">Bought Price</th>
-                <th className="pb-2 text-right">Current Price</th>
-                <th className="pb-2 text-right">The Gap</th>
-                <th className="pb-2 text-right">Market Value</th>
-                <th className="pb-2 text-right">Unrealized P&L</th>
+          <table className="w-full min-w-[780px] text-left font-mono text-sm">
+            <thead className="bg-surface/40">
+              <tr className="text-[10px] uppercase tracking-wider text-ink-faint">
+                <th className="px-5 py-3 font-semibold">Symbol</th>
+                <th className="px-4 py-3 text-right font-semibold">Quantity</th>
+                <th className="px-4 py-3 text-right font-semibold">Avg. cost</th>
+                <th className="px-4 py-3 text-right font-semibold">Last price</th>
+                <th className="px-4 py-3 text-right font-semibold">Gap</th>
+                <th className="px-4 py-3 text-right font-semibold">Market value</th>
+                <th className="px-5 py-3 text-right font-semibold">Unrealized P&L</th>
               </tr>
             </thead>
             <tbody>
@@ -109,52 +86,68 @@ export const PortfolioTable = ({
                 const gap = pos.currentPrice - pos.averageCost;
                 const gapPercent = pos.averageCost > 0 ? (gap / pos.averageCost) * 100 : 0;
                 const isBullish = gap >= 0;
+                const isActive = selectedSymbol === pos.symbol.toUpperCase();
 
                 return (
                   <tr
                     key={pos.symbol}
                     onClick={() => onSelectSymbol(pos.symbol)}
-                    className={`border-b border-[#334155]/30 hover:bg-[#334155]/25 cursor-pointer transition select-none ${
-                      activeSymbol.toUpperCase() === pos.symbol.toUpperCase()
-                        ? 'bg-[#334155]/40 border-l-2 border-l-[#3b82f6]'
-                        : ''
+                    className={`cursor-pointer border-t border-line/30 transition select-none ${
+                      isActive
+                        ? 'bg-surface/50 shadow-[inset_2px_0_0_0_#10b981]'
+                        : 'hover:bg-surface/30'
                     }`}
                   >
-                    <td className="py-2.5 font-sans font-bold text-white text-base flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 bg-[#3b82f6] rounded-full"></span>
-                      {pos.symbol}
+                    <td className="px-5 py-3">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            isActive ? 'bg-up' : 'bg-info'
+                          }`}
+                        />
+                        <span className="font-sans text-sm font-bold text-ink">
+                          {pos.symbol}
+                        </span>
+                      </div>
                     </td>
-                    <td className="py-2.5 text-right font-medium text-slate-300">
+                    <td className="px-4 py-3 text-right font-medium text-ink-muted">
                       {pos.quantity}
                     </td>
-                    <td className="py-2.5 text-right text-slate-400">
-                      ${pos.averageCost.toFixed(2)}
+                    <td className="px-4 py-3 text-right text-ink-muted">
+                      {money(pos.averageCost)}
                     </td>
-                    <td className="py-2.5 text-right text-slate-200">
-                      ${pos.currentPrice.toFixed(2)}
+                    <td className="px-4 py-3 text-right text-ink">
+                      {money(pos.currentPrice)}
                     </td>
                     <td
-                      className={`py-2.5 text-right font-bold ${
-                        isBullish ? 'text-[#10b981]' : 'text-[#ef4444]'
+                      className={`px-4 py-3 text-right font-bold ${
+                        isBullish ? 'text-up' : 'text-down'
                       }`}
                     >
-                      {isBullish ? '+' : ''}
-                      ${gap.toFixed(2)}
+                      <span className="inline-flex items-center justify-end gap-0.5">
+                        {isBullish ? (
+                          <ArrowUpRight size={12} />
+                        ) : (
+                          <ArrowDownRight size={12} />
+                        )}
+                        {isBullish ? '+' : ''}
+                        {money(gap)}
+                      </span>
                       <span className="block text-[9px] font-medium opacity-80">
                         ({isBullish ? '+' : ''}
                         {gapPercent.toFixed(2)}%)
                       </span>
                     </td>
-                    <td className="py-2.5 text-right font-semibold text-slate-300">
-                      ${pos.marketValue.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    <td className="px-4 py-3 text-right font-semibold text-ink">
+                      {money(pos.marketValue)}
                     </td>
                     <td
-                      className={`py-2.5 text-right font-extrabold ${
-                        pos.unrealizedPnL >= 0 ? 'text-[#10b981]' : 'text-[#ef4444]'
+                      className={`px-5 py-3 text-right font-extrabold ${
+                        pos.unrealizedPnL >= 0 ? 'text-up' : 'text-down'
                       }`}
                     >
                       {pos.unrealizedPnL >= 0 ? '+' : ''}
-                      ${pos.unrealizedPnL.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                      {money(pos.unrealizedPnL)}
                     </td>
                   </tr>
                 );
@@ -163,6 +156,6 @@ export const PortfolioTable = ({
           </table>
         )}
       </div>
-    </div>
+    </Card>
   );
 };

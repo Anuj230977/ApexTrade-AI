@@ -121,7 +121,7 @@ export const CandleChart = ({
   };
 
   return (
-    <div className="bg-[#1e293b] border border-[#334155] rounded-lg p-5 flex flex-col h-full w-full" style={{ minHeight: '500px' }}>
+    <div className="relative flex h-full w-full flex-col rounded-xl border border-line/60 bg-surface-2/60 p-5 shadow-[0_24px_60px_-48px_rgba(0,0,0,0.95)] backdrop-blur-sm" style={{ minHeight: '500px' }}>
       {/* Header Section */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
         <div>

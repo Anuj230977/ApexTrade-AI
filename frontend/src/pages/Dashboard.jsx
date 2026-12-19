@@ -1,17 +1,19 @@
 import { useState, useEffect, useRef } from 'react';
 import { api } from '../services/api';
-import { Navbar } from '../components/Navbar';
+import { AppShell } from '../components/layout/AppShell';
 import { CandleChart } from '../components/CandleChart';
 import { SignalIntelligence } from '../components/SignalIntelligence';
 import { TradingPanel } from '../components/TradingPanel';
 import { PortfolioTable } from '../components/PortfolioTable';
 import { TransactionHistory } from '../components/TransactionHistory';
+import { PortfolioSummary } from '../components/dashboard/PortfolioSummary';
+import { Badge } from '../components/ui/Badge';
 import { Shield, Sparkles, CloudOff } from 'lucide-react';
 
 export const Dashboard = () => {
   // State for current symbol being actively analyzed/traded
   const [symbol, setSymbol] = useState('AAPL');
-  
+
   // Historical chart configs
   const [period, setPeriod] = useState('1mo');
   const [interval, setInterval] = useState('1d');
@@ -40,6 +42,7 @@ export const Dashboard = () => {
   const terminalSectionRef = useRef(null);
   const analyticsSectionRef = useRef(null);
   const portfolioSectionRef = useRef(null);
+  const activitySectionRef = useRef(null);
 
   // 1. Fetch User Financial Records (Wallet, Portfolio, Transactions)
   const fetchUserRecords = async () => {
@@ -58,6 +61,7 @@ export const Dashboard = () => {
       setWalletBalance(walletRes);
       setPortfolio(portfolioRes);
       setTransactions(transactionsRes);
+      setIsBackendOffline(false);
     } catch (err) {
       console.warn('[Dashboard] Error gathering financial records.', err);
       setIsBackendOffline(true);
@@ -83,6 +87,7 @@ export const Dashboard = () => {
 
     if (historyResult.status === 'fulfilled') {
       setHistoryData(historyResult.value.data || []);
+      setIsBackendOffline(false);
     } else {
       console.warn(`[Dashboard] Error retrieving price history for ${symbol}.`, historyResult.reason);
       setIsBackendOffline(true);
@@ -127,58 +132,73 @@ export const Dashboard = () => {
       terminal: terminalSectionRef,
       analytics: analyticsSectionRef,
       portfolio: portfolioSectionRef,
+      activity: activitySectionRef,
     };
 
     refMap[section]?.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   return (
-    <div className="min-h-screen w-full bg-[#0a0f1d] text-slate-100 flex flex-col" id="dashboard-layout">
-      {/* Top Navbar Header */}
-      <Navbar activeSection={activeSection} onSectionNavigate={handleSectionNavigate} />
-
-      {/* Main Body Grid */}
-      <main className="flex-1 w-full px-4 py-4 md:px-6 md:py-6 lg:px-8 lg:py-8 space-y-6" ref={terminalSectionRef}>
-        
+    <AppShell activeSection={activeSection} onNavigate={handleSectionNavigate}>
+      <div ref={terminalSectionRef} className="space-y-5">
         {/* Offline Alert Bar */}
         {isBackendOffline && (
-          <div className="bg-[#f59e0b]/10 border border-[#f59e0b]/30 rounded-lg p-3 text-xs font-mono text-[#f59e0b] flex items-center justify-between animate-pulse">
-            <div className="flex items-center gap-2">
-              <CloudOff size={16} className="animate-bounce" />
-              <span>
-                <strong>System Information:</strong> {recordsError || historyError || signalError || 'The selected API is unavailable.'} The current mode was preserved; no automatic switch to local demo mode occurred.
+          <div className="apex-fade-up flex flex-col gap-2 rounded-xl border border-warn/30 bg-warn/10 p-3 text-xs text-warn sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-2">
+              <CloudOff size={16} className="mt-0.5 shrink-0 animate-pulse" />
+              <span className="leading-relaxed">
+                <strong className="font-semibold">System notice:</strong>{' '}
+                {recordsError || historyError || 'The selected API is unavailable.'}{' '}
+                The current mode was preserved; no automatic switch to local demo mode occurred.
               </span>
             </div>
-            <span className="text-[10px] bg-[#f59e0b]/15 px-2 py-0.5 rounded font-bold uppercase tracking-wider hidden md:inline">
-              API Unavailable
-            </span>
+            <Badge tone="warn" className="w-fit shrink-0">
+              API unavailable
+            </Badge>
           </div>
         )}
 
-        {/* Quant Dashboard Status Ticker */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#1e293b]/50 border border-[#334155]/30 rounded-lg px-4 py-3 text-xs font-mono">
-          <div className="flex flex-wrap items-center gap-4 text-[#94a3b8]">
-            <span className="flex items-center gap-1">
-              <Shield size={13} className="text-[#3b82f6]" />
-              SECURE TLS CLIENT GATEWAY
-            </span>
-            <span className="hidden md:inline">|</span>
-            <span className="flex items-center gap-1 text-white">
-              <Sparkles size={13} className="text-[#10b981]" />
-              AI MODELS: DEEP-SENTIMENT ANALYSTS ACTIVE
-            </span>
+        {/* Gateway status strip */}
+        <section className="apex-fade-up overflow-hidden rounded-xl border border-line/50 bg-gradient-to-r from-surface/80 via-surface-2/40 to-surface/80 px-4 py-3">
+          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+              <span className="inline-flex items-center gap-1.5">
+                <Shield size={13} className="text-info" />
+                Secure client gateway
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-ink">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-up" />
+                Paper trading environment
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Sparkles size={13} className="text-up" />
+                AI models active
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Badge tone="info">Paper only</Badge>
+              <span className="text-[10px] font-mono uppercase tracking-wider text-ink-faint">
+                No real funds at risk
+              </span>
+            </div>
           </div>
-          <div className="text-[#64748b] text-[10px] font-bold text-right">
-            COORDINATES: UTC | PLATFORM TIME: {new Date().toLocaleTimeString()}
-          </div>
-        </div>
+        </section>
 
-        {/* Bento Grid layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start" ref={analyticsSectionRef}>
-          
-          {/* Main Chart Column (Occupies 2 fractions on widescreen) */}
-          <div className="lg:col-span-2 space-y-6 self-start">
-            <div className="h-[520px]">
+        {/* Portfolio KPI cards */}
+        <PortfolioSummary
+          portfolio={portfolio}
+          walletBalance={walletBalance}
+          isLoading={isPortfolioLoading || isWalletLoading}
+        />
+
+        {/* Main analytics + execution grid */}
+        <div
+          ref={analyticsSectionRef}
+          className="grid grid-cols-1 items-start gap-5 xl:grid-cols-3"
+        >
+          {/* Chart + holdings */}
+          <div className="min-w-0 space-y-5 xl:col-span-2">
+            <div className="h-[520px] min-w-0">
               <CandleChart
                 symbol={symbol}
                 historyData={historyData}
@@ -192,8 +212,7 @@ export const Dashboard = () => {
               />
             </div>
 
-            {/* Portfolio Table and Unrealized P&L Calculations */}
-            <div className="self-start" ref={portfolioSectionRef}>
+            <div ref={portfolioSectionRef} className="min-w-0">
               <PortfolioTable
                 portfolio={portfolio}
                 isLoading={isPortfolioLoading}
@@ -204,41 +223,34 @@ export const Dashboard = () => {
             </div>
           </div>
 
-          {/* Right Action Desk Column (Occupies 1 fraction) */}
-          <div className="space-y-6 self-start">
-            {/* Executable order form panel */}
-            <div className="self-start">
-              <TradingPanel
-                activeSymbol={symbol}
-                onSymbolChange={setSymbol}
-                walletBalance={walletBalance}
-                portfolio={portfolio}
-                onTradeSuccess={handleTradeSuccess}
-              />
-            </div>
+          {/* Execution desk + AI signal */}
+          <div className="min-w-0 space-y-5">
+            <TradingPanel
+              activeSymbol={symbol}
+              onSymbolChange={setSymbol}
+              walletBalance={walletBalance}
+              portfolio={portfolio}
+              onTradeSuccess={handleTradeSuccess}
+            />
 
-            {/* AI forecast and analytical summaries */}
-            <div className="self-start">
-              <SignalIntelligence
-                symbol={symbol}
-                signalData={signalData}
-                isLoading={isSignalLoading}
-                error={signalError}
-              />
-            </div>
+            <SignalIntelligence
+              symbol={symbol}
+              signalData={signalData}
+              isLoading={isSignalLoading}
+              error={signalError}
+            />
           </div>
         </div>
 
-        {/* Chronological Transaction Audit Logs */}
-        <div className="w-full">
+        {/* Chronological transaction audit logs */}
+        <div ref={activitySectionRef} className="min-w-0">
           <TransactionHistory
             transactions={transactions}
             isLoading={isTransactionsLoading}
             onRefresh={fetchUserRecords}
           />
         </div>
-
-      </main>
-    </div>
+      </div>
+    </AppShell>
   );
 };

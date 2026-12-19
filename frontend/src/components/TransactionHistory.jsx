@@ -7,7 +7,7 @@ export const TransactionHistory = ({
 }) => {
   if (isLoading) {
     return (
-      <div className="bg-[#1e293b] border border-[#334155] rounded-lg p-5 flex flex-col h-full animate-pulse self-start" id="transactions-loading">
+      <div className="flex h-full animate-pulse flex-col self-start rounded-xl border border-line/60 bg-surface-2/60 p-5" id="transactions-loading">
         <div className="h-4 bg-[#334155] w-1/4 rounded mb-4"></div>
         <div className="space-y-3">
           <div className="h-8 bg-[#334155] rounded w-full"></div>
@@ -35,7 +35,7 @@ export const TransactionHistory = ({
   };
 
   return (
-    <div className="bg-[#1e293b] border border-[#334155] rounded-lg p-5 flex flex-col h-full self-start" id="transactions-card">
+    <div className="flex h-full flex-col self-start rounded-xl border border-line/60 bg-surface-2/60 p-5 shadow-[0_24px_60px_-48px_rgba(0,0,0,0.95)] backdrop-blur-sm" id="transactions-card">
       {/* Card Header */}
       <div className="flex items-center justify-between border-b border-[#334155]/50 pb-3 mb-4">
         <div className="flex items-center gap-2">

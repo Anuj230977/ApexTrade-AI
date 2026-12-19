@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import { Terminal, Lock, Mail, User, Info, AlertTriangle, CheckCircle2, Radio } from 'lucide-react';
+import { Terminal, Lock, Mail, User, Info, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { ModeToggle } from '../components/layout/ModeToggle';
 
 export const AuthPage = () => {
   const { login, register, apiMode } = useAuth();
@@ -14,6 +15,14 @@ export const AuthPage = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
+
+  // Switching environments clears feedback and credentials from the previous
+  // environment so a retry never reuses stale input.
+  useEffect(() => {
+    setError(null);
+    setSuccess(null);
+    setPassword('');
+  }, [apiMode]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -48,24 +57,15 @@ export const AuthPage = () => {
       {/* Background grids */}
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(16,185,129,0.04),transparent_70%)] pointer-events-none"></div>
       
-      {/* Floating System Mode Selector */}
-      <div className="absolute top-6 right-6">
-        <button
-          type="button"
-          disabled
-          title="Live backend and local demo mode are separate environments."
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-mono font-bold border transition cursor-default ${
-            apiMode === 'LIVE'
-              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-              : 'bg-rose-500/10 border-rose-500/30 text-rose-400'
-          }`}
-        >
-          <Radio size={12} className={apiMode === 'LIVE' ? 'animate-pulse' : ''} />
-          <span>{apiMode === 'LIVE' ? 'API: LIVE GATEWAY' : 'API: SANDBOX SIMULATOR'}</span>
-        </button>
+      {/* System Mode Selector */}
+      <div className="relative z-10 mb-4 flex w-full max-w-xl items-center justify-between gap-3">
+        <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#64748b]">
+          Environment
+        </span>
+        <ModeToggle variant="auth" disabled={isLoading} />
       </div>
 
-      <div className="w-full max-w-xl bg-[#1e293b] border border-[#334155] rounded-xl shadow-2xl p-10 relative z-10" id="auth-card">
+      <div className="w-full max-w-xl bg-[#1e293b] border border-[#334155] rounded-xl shadow-2xl p-6 sm:p-8 lg:p-10 relative z-10" id="auth-card">
         {/* Brand Banner */}
         <div className="text-center mb-6">
           <div className="inline-flex bg-emerald-500/10 border border-emerald-500/30 p-3 rounded-xl mb-3 text-emerald-400">

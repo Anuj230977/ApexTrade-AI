@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, useEffect } from 'react';
 import { api, AVAILABLE_SYMBOLS } from '../services/api';
+import { setTradeSubmissionActive } from '../services/tradeActivity';
 import { Landmark, CheckCircle2, AlertTriangle, ChevronDown, Search } from 'lucide-react';
 
 function newIdempotencyKey() {
@@ -61,6 +62,13 @@ export const TradingPanel = ({
   useEffect(() => {
     setSymbolQuery(activeSymbol);
   }, [activeSymbol]);
+
+  // Mirror the local submission state into the shared store so the mode
+  // toggle can block switching while an order is in flight.
+  useEffect(() => {
+    setTradeSubmissionActive(isExecuting);
+    return () => setTradeSubmissionActive(false);
+  }, [isExecuting]);
 
   // Calculations
   const priceToUse = livePrice || 0;
@@ -155,7 +163,7 @@ export const TradingPanel = ({
   };
 
   return (
-    <div className="bg-[#1e293b] border border-[#334155] rounded-lg p-5 flex flex-col h-full self-start" id="trading-panel-card">
+    <div className="flex h-full flex-col self-start rounded-xl border border-line/60 bg-surface-2/60 p-5 shadow-[0_24px_60px_-48px_rgba(0,0,0,0.95)] backdrop-blur-sm" id="trading-panel-card">
       {/* Panel Title */}
       <div className="flex items-center justify-between border-b border-[#334155]/50 pb-3 mb-4">
         <h3 className="text-xs font-bold uppercase tracking-wider text-[#94a3b8]">

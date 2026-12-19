@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './hooks/useAuth';
+import { ModeChangeAnnouncer } from './components/layout/ModeToggle';
 import { AuthPage } from './pages/AuthPage';
 import { Dashboard } from './pages/Dashboard';
 
@@ -31,6 +32,7 @@ const LoadingScreen = () => (
 export default function App() {
   return (
     <AuthProvider>
+      <ModeChangeAnnouncer />
       <BrowserRouter>
         <Routes>
           {/* Redirect root to dashboard or login */}
