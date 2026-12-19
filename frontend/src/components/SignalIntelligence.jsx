@@ -105,7 +105,7 @@ export const SignalIntelligence = ({
       </div>
 
       {/* Main Signal Display */}
-      <div className="flex items-center justify-between py-2 mb-4">
+      <div className="flex flex-wrap items-center justify-between gap-y-3 py-2 mb-4 sm:flex-nowrap">
         <div className="space-y-1">
           <div className="text-[10px] font-mono text-[#94a3b8] uppercase tracking-wider">
             SYSTEM RECOMMENDATION

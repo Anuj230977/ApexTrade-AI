@@ -51,15 +51,31 @@ export const ModeToggle = ({ variant = 'topbar', disabled = false }) => {
   const { apiMode, switchApiMode } = useAuth();
   const isTradeActive = useTradeSubmissionActive();
   const [pendingMode, setPendingMode] = useState(null);
+  const [isSwitching, setIsSwitching] = useState(false);
+  const [switchError, setSwitchError] = useState(null);
   const isAuth = variant === 'auth';
-  const switchLocked = isTradeActive || disabled;
+  const switchLocked = isTradeActive || disabled || isSwitching;
 
   const handleCancel = useCallback(() => setPendingMode(null), []);
 
-  const handleConfirm = useCallback(() => {
+  const handleConfirm = useCallback(async () => {
     if (!pendingMode || switchLocked) return;
-    setPendingMode(null);
-    switchApiMode(pendingMode);
+    setIsSwitching(true);
+    setSwitchError(null);
+    try {
+      const changed = await switchApiMode(pendingMode);
+      if (!changed) {
+        setSwitchError('The mode was not changed. Check the current session and order state, then try again.');
+      }
+      setPendingMode(null);
+    } catch (error) {
+      setPendingMode(null);
+      setSwitchError(
+        error?.message || 'The browser could not safely coordinate this mode change across tabs.'
+      );
+    } finally {
+      setIsSwitching(false);
+    }
   }, [pendingMode, switchApiMode, switchLocked]);
 
   const copy = pendingMode ? buildDialogCopy(isAuth)[pendingMode] : null;
@@ -67,18 +83,21 @@ export const ModeToggle = ({ variant = 'topbar', disabled = false }) => {
     ? 'An order is currently being submitted. Wait for it to finish before switching modes.'
     : disabled
       ? 'Please wait for the current request to finish before switching modes.'
+      : isSwitching
+        ? 'Coordinating the mode change across open tabs.'
       : null;
 
   return (
     <>
-      <div
-        role="group"
-        aria-label="Trading environment"
-        className={`flex items-center gap-1 rounded-lg border border-line/60 bg-surface/60 p-1 font-mono font-bold uppercase tracking-wider ${
-          isAuth ? 'text-[11px]' : 'text-[10px]'
-        }`}
-      >
-        {MODES.map((mode) => {
+      <div>
+        <div
+          role="group"
+          aria-label="Trading environment"
+          className={`flex items-center gap-1 rounded-lg border border-line/60 bg-surface/60 p-1 font-mono font-bold uppercase tracking-wider ${
+            isAuth ? 'text-[11px]' : 'text-[10px]'
+          }`}
+        >
+          {MODES.map((mode) => {
           const active = apiMode === mode.id;
           const blocked = !active && switchLocked;
           const activeTone =
@@ -124,7 +143,13 @@ export const ModeToggle = ({ variant = 'topbar', disabled = false }) => {
               <span className="sm:hidden">{mode.shortLabel}</span>
             </button>
           );
-        })}
+          })}
+        </div>
+        {switchError && (
+          <p role="alert" className="mt-2 max-w-xs text-xs text-rose-300">
+            {switchError}
+          </p>
+        )}
       </div>
 
       <ConfirmDialog

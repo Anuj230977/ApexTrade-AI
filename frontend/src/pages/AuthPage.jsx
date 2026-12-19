@@ -4,7 +4,7 @@ import { Terminal, Lock, Mail, User, Info, AlertTriangle, CheckCircle2 } from 'l
 import { ModeToggle } from '../components/layout/ModeToggle';
 
 export const AuthPage = () => {
-  const { login, register, apiMode } = useAuth();
+  const { login, register, apiMode, sessionNotice } = useAuth();
   const [isLogin, setIsLogin] = useState(true);
   
   // Fields
@@ -40,7 +40,10 @@ export const AuthPage = () => {
         setPassword(''); // clear password
       }
     } catch (err) {
-      console.error('Authentication error', err);
+      console.error('Authentication error', {
+        status: err?.status,
+        code: err?.code,
+      });
       const message = err?.status === 401
         ? 'Invalid email or password.'
         : err?.code === 'NETWORK_ERROR'
@@ -153,8 +156,15 @@ export const AuthPage = () => {
             </div>
           </div>
 
-          {/* Messages */}
-          {error && (
+        {/* Messages */}
+        {sessionNotice && (
+          <div className="bg-amber-500/10 border border-amber-500/30 p-3 rounded text-xs text-amber-300 font-mono flex gap-2">
+            <AlertTriangle size={15} className="shrink-0 mt-0.5" />
+            <span>{sessionNotice}</span>
+          </div>
+        )}
+
+        {error && (
             <div className="bg-rose-500/10 border border-rose-500/30 p-3 rounded text-xs text-rose-400 font-mono flex gap-2">
               <AlertTriangle size={15} className="shrink-0 mt-0.5" />
               <span>{error}</span>

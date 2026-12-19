@@ -4,6 +4,7 @@ export const TransactionHistory = ({
   transactions,
   isLoading,
   onRefresh,
+  error = null,
 }) => {
   if (isLoading) {
     return (
@@ -55,7 +56,13 @@ export const TransactionHistory = ({
 
       {/* Transaction Records List */}
       <div className="flex-1 overflow-y-auto max-h-[350px] scrollbar-thin">
-        {transactions.length === 0 ? (
+        {error ? (
+          <div role="alert" className="py-8 text-center text-sm text-warn">
+            {error.connectivity
+              ? 'Transaction history could not be loaded. See the system notice above.'
+              : error.message}
+          </div>
+        ) : transactions.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-10 text-center h-full text-[#64748b]">
             <FileText size={32} className="mb-2 opacity-60" />
             <p className="text-sm font-mono">No transaction records generated in current account context</p>

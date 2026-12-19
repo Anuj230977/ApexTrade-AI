@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
+import { useAuth } from '../../hooks/useAuth';
 
 /**
  * Responsive application shell: persistent sidebar on desktop,
@@ -11,6 +12,7 @@ export const AppShell = ({
   onNavigate,
   children,
 }) => {
+  const { sessionNotice } = useAuth();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const menuTriggerRef = useRef(null);
 
@@ -50,6 +52,11 @@ export const AppShell = ({
           onOpenMenu={handleOpenMenu}
           isMenuOpen={isMenuOpen}
         />
+        {sessionNotice && (
+          <div className="mx-4 mt-4 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200 sm:mx-6 lg:mx-8" role="alert" aria-live="assertive">
+            {sessionNotice}
+          </div>
+        )}
         <main className="flex-1">
           <div className="mx-auto w-full max-w-[1600px] px-4 py-5 sm:px-6 lg:px-8 lg:py-7">
             {children}

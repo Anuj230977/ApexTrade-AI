@@ -16,6 +16,7 @@ export const PortfolioTable = ({
   onSelectSymbol,
   onRefresh,
   activeSymbol,
+  error = null,
 }) => {
   if (isLoading) {
     return (
@@ -56,7 +57,13 @@ export const PortfolioTable = ({
       />
 
       <div className="overflow-x-auto">
-        {positions.length === 0 ? (
+        {error ? (
+          <div role="alert" className="px-5 py-8 text-center text-sm text-warn">
+            {error.connectivity
+              ? 'Holdings could not be loaded. See the system notice above.'
+              : error.message}
+          </div>
+        ) : positions.length === 0 ? (
           <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
             <div className="grid h-12 w-12 place-items-center rounded-xl border border-line/60 bg-surface/60 text-ink-faint">
               <Wallet size={20} />

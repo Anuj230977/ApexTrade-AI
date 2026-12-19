@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
-import { api } from '../services/api';
+import { api, isApiRequestIdentityCurrent } from '../services/api';
+import { useAuth } from '../hooks/useAuth';
 import { AppShell } from '../components/layout/AppShell';
 import { CandleChart } from '../components/CandleChart';
 import { SignalIntelligence } from '../components/SignalIntelligence';
@@ -10,7 +11,18 @@ import { PortfolioSummary } from '../components/dashboard/PortfolioSummary';
 import { Badge } from '../components/ui/Badge';
 import { Shield, Sparkles, CloudOff } from 'lucide-react';
 
+// Only transport/gateway failures indicate an unreachable backend. HTTP errors
+// such as 400 or 401 mean the backend answered, so they must not raise the
+// global outage banner.
+const isConnectivityFailure = (error) => {
+  if (!error) return false;
+  if (error.code === 'NETWORK_ERROR' || error.outcomeUnknown) return true;
+  const status = error.status;
+  return status === 0 || status === 502 || status === 503 || status === 504;
+};
+
 export const Dashboard = () => {
+  const { requestIdentity } = useAuth();
   // State for current symbol being actively analyzed/traded
   const [symbol, setSymbol] = useState('AAPL');
 
@@ -32,9 +44,13 @@ export const Dashboard = () => {
   const [isHistoryLoading, setIsHistoryLoading] = useState(true);
   const [isSignalLoading, setIsSignalLoading] = useState(true);
 
-  // Track connection failures without changing the selected API mode
-  const [isBackendOffline, setIsBackendOffline] = useState(false);
-  const [recordsError, setRecordsError] = useState(null);
+  // Keep each financial request's failure independent so retries cannot mask
+  // another section's error.
+  const [recordErrors, setRecordErrors] = useState({
+    wallet: null,
+    portfolio: null,
+    transactions: null,
+  });
   const [historyError, setHistoryError] = useState(null);
   const [signalError, setSignalError] = useState(null);
   const [activeSection, setActiveSection] = useState('terminal');
@@ -43,68 +59,122 @@ export const Dashboard = () => {
   const analyticsSectionRef = useRef(null);
   const portfolioSectionRef = useRef(null);
   const activitySectionRef = useRef(null);
+  const recordsRequestIdRef = useRef(0);
+  const marketRequestIdRef = useRef(0);
+
+  const formatRequestError = (error, fallback) => {
+    if (error?.status === 401) return 'Your session is no longer authorized. Sign in again.';
+    return error?.error || error?.message || fallback;
+  };
 
   // 1. Fetch User Financial Records (Wallet, Portfolio, Transactions)
-  const fetchUserRecords = async () => {
+  const fetchUserRecords = async (identity = requestIdentity) => {
+    if (!identity || !isApiRequestIdentityCurrent(identity, true)) return;
+    const requestId = ++recordsRequestIdRef.current;
+
     setIsWalletLoading(true);
     setIsPortfolioLoading(true);
     setIsTransactionsLoading(true);
-    setRecordsError(null);
 
-    try {
-      const [walletRes, portfolioRes, transactionsRes] = await Promise.all([
-        api.wallet.getBalance(),
-        api.portfolio.getPortfolio(),
-        api.transactions.getTransactions(),
+    const [walletResult, portfolioResult, transactionsResult] =
+      await Promise.allSettled([
+        api.wallet.getBalance(identity),
+        api.portfolio.getPortfolio(identity),
+        api.transactions.getTransactions(identity),
       ]);
 
-      setWalletBalance(walletRes);
-      setPortfolio(portfolioRes);
-      setTransactions(transactionsRes);
-      setIsBackendOffline(false);
-    } catch (err) {
-      console.warn('[Dashboard] Error gathering financial records.', err);
-      setIsBackendOffline(true);
-      setRecordsError('The selected API is unavailable. Your current mode was not changed.');
-    } finally {
-      setIsWalletLoading(false);
-      setIsPortfolioLoading(false);
-      setIsTransactionsLoading(false);
+    // Ignore superseded results and any response from another account/session.
+    if (requestId !== recordsRequestIdRef.current) return;
+    if (!isApiRequestIdentityCurrent(identity, true)) return;
+
+    if (walletResult.status === 'fulfilled') {
+      setWalletBalance(walletResult.value);
+      setRecordErrors((previous) => ({ ...previous, wallet: null }));
+    } else {
+      console.warn('[Dashboard] Error gathering wallet balance.', walletResult.reason);
+      setWalletBalance(null);
+      setRecordErrors((previous) => ({
+        ...previous,
+        wallet: {
+          message: formatRequestError(walletResult.reason, 'Wallet balance is unavailable.'),
+          connectivity: isConnectivityFailure(walletResult.reason),
+        },
+      }));
     }
+
+    if (portfolioResult.status === 'fulfilled') {
+      setPortfolio(portfolioResult.value);
+      setRecordErrors((previous) => ({ ...previous, portfolio: null }));
+    } else {
+      console.warn('[Dashboard] Error gathering portfolio.', portfolioResult.reason);
+      setPortfolio(null);
+      setRecordErrors((previous) => ({
+        ...previous,
+        portfolio: {
+          message: formatRequestError(portfolioResult.reason, 'Portfolio is unavailable.'),
+          connectivity: isConnectivityFailure(portfolioResult.reason),
+        },
+      }));
+    }
+
+    if (transactionsResult.status === 'fulfilled') {
+      setTransactions(transactionsResult.value);
+      setRecordErrors((previous) => ({ ...previous, transactions: null }));
+    } else {
+      console.warn('[Dashboard] Error gathering transaction history.', transactionsResult.reason);
+      setTransactions([]);
+      setRecordErrors((previous) => ({
+        ...previous,
+        transactions: {
+          message: formatRequestError(transactionsResult.reason, 'Transactions are unavailable.'),
+          connectivity: isConnectivityFailure(transactionsResult.reason),
+        },
+      }));
+    }
+
+    setIsWalletLoading(false);
+    setIsPortfolioLoading(false);
+    setIsTransactionsLoading(false);
   };
 
   // 2. Fetch Market Data for Selected Symbol (Price history + AI Signal)
-  const fetchMarketData = async () => {
+  const fetchMarketData = async (identity = requestIdentity) => {
+    if (!identity || !isApiRequestIdentityCurrent(identity, true)) return;
+    const requestId = ++marketRequestIdRef.current;
+
     setIsHistoryLoading(true);
     setIsSignalLoading(true);
-    setHistoryError(null);
-    setSignalError(null);
 
     const [historyResult, signalResult] = await Promise.allSettled([
-      api.market.getHistory(symbol, period, interval),
-      api.market.getSignal(symbol),
+      api.market.getHistory(symbol, period, interval, identity),
+      api.market.getSignal(symbol, identity),
     ]);
+
+    // Ignore a superseded request or one that belongs to a previous environment.
+    if (requestId !== marketRequestIdRef.current) return;
+    if (!isApiRequestIdentityCurrent(identity, true)) return;
 
     if (historyResult.status === 'fulfilled') {
       setHistoryData(historyResult.value.data || []);
-      setIsBackendOffline(false);
+      setHistoryError(null);
     } else {
       console.warn(`[Dashboard] Error retrieving price history for ${symbol}.`, historyResult.reason);
-      setIsBackendOffline(true);
       setHistoryData([]);
-      setHistoryError(
-        historyResult.reason?.message || historyResult.reason?.error || 'Price history is unavailable.'
-      );
+      setHistoryError({
+        message: formatRequestError(historyResult.reason, 'Price history is unavailable.'),
+        connectivity: isConnectivityFailure(historyResult.reason),
+      });
     }
 
     if (signalResult.status === 'fulfilled') {
       setSignalData(signalResult.value);
+      setSignalError(null);
     } else {
       console.warn(`[Dashboard] Error retrieving AI signal for ${symbol}.`, signalResult.reason);
       setSignalData(null);
-      setSignalError(
-        signalResult.reason?.message || signalResult.reason?.error || 'AI signal is unavailable.'
-      );
+      setSignalError(formatRequestError(signalResult.reason, 'AI signal is unavailable.'));
+      // Signal failures stay local to the signal card and never mark the
+      // entire backend offline.
     }
 
     setIsHistoryLoading(false);
@@ -113,16 +183,16 @@ export const Dashboard = () => {
 
   // Dispatchers
   useEffect(() => {
-    fetchUserRecords();
-  }, []);
+    if (requestIdentity) fetchUserRecords(requestIdentity);
+  }, [requestIdentity]);
 
   useEffect(() => {
-    fetchMarketData();
-  }, [symbol, period, interval]);
+    if (requestIdentity) fetchMarketData(requestIdentity);
+  }, [symbol, period, interval, requestIdentity]);
 
   // Handler for successful trades: triggers instant reload of user balances/allocations
   const handleTradeSuccess = () => {
-    fetchUserRecords();
+    fetchUserRecords(requestIdentity);
   };
 
   const handleSectionNavigate = (section) => {
@@ -138,17 +208,26 @@ export const Dashboard = () => {
     refMap[section]?.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  // The outage banner appears only when an independent request group actually
+  // failed with a connectivity error. A success in one group cannot hide a
+  // failure in the other, and signal errors stay in the signal card.
+  const recordConnectivityError = Object.values(recordErrors).find(
+    (error) => error?.connectivity
+  );
+  const isConnectivityIssue = Boolean(recordConnectivityError || historyError?.connectivity);
+  const offlineMessage = recordConnectivityError?.message || historyError?.message;
+
   return (
     <AppShell activeSection={activeSection} onNavigate={handleSectionNavigate}>
       <div ref={terminalSectionRef} className="space-y-5">
         {/* Offline Alert Bar */}
-        {isBackendOffline && (
+        {isConnectivityIssue && (
           <div className="apex-fade-up flex flex-col gap-2 rounded-xl border border-warn/30 bg-warn/10 p-3 text-xs text-warn sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-2">
               <CloudOff size={16} className="mt-0.5 shrink-0 animate-pulse" />
               <span className="leading-relaxed">
                 <strong className="font-semibold">System notice:</strong>{' '}
-                {recordsError || historyError || 'The selected API is unavailable.'}{' '}
+                {offlineMessage || 'The selected API is unavailable.'}{' '}
                 The current mode was preserved; no automatic switch to local demo mode occurred.
               </span>
             </div>
@@ -189,6 +268,8 @@ export const Dashboard = () => {
           portfolio={portfolio}
           walletBalance={walletBalance}
           isLoading={isPortfolioLoading || isWalletLoading}
+          walletError={recordErrors.wallet}
+          portfolioError={recordErrors.portfolio}
         />
 
         {/* Main analytics + execution grid */}
@@ -203,12 +284,12 @@ export const Dashboard = () => {
                 symbol={symbol}
                 historyData={historyData}
                 isLoading={isHistoryLoading}
-                error={historyError}
+                error={historyError?.message}
                 period={period}
                 interval={interval}
                 onPeriodChange={setPeriod}
                 onIntervalChange={setInterval}
-                onRefresh={fetchMarketData}
+                onRefresh={() => fetchMarketData(requestIdentity)}
               />
             </div>
 
@@ -216,8 +297,9 @@ export const Dashboard = () => {
               <PortfolioTable
                 portfolio={portfolio}
                 isLoading={isPortfolioLoading}
+                error={recordErrors.portfolio}
                 onSelectSymbol={setSymbol}
-                onRefresh={fetchUserRecords}
+                onRefresh={() => fetchUserRecords(requestIdentity)}
                 activeSymbol={symbol}
               />
             </div>
@@ -231,13 +313,14 @@ export const Dashboard = () => {
               walletBalance={walletBalance}
               portfolio={portfolio}
               onTradeSuccess={handleTradeSuccess}
+              requestIdentity={requestIdentity}
             />
 
             <SignalIntelligence
               symbol={symbol}
               signalData={signalData}
               isLoading={isSignalLoading}
-              error={signalError}
+                error={signalError}
             />
           </div>
         </div>
@@ -247,7 +330,8 @@ export const Dashboard = () => {
           <TransactionHistory
             transactions={transactions}
             isLoading={isTransactionsLoading}
-            onRefresh={fetchUserRecords}
+            error={recordErrors.transactions}
+            onRefresh={() => fetchUserRecords(requestIdentity)}
           />
         </div>
       </div>

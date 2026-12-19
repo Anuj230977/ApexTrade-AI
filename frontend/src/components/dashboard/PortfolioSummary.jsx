@@ -34,6 +34,8 @@ export const PortfolioSummary = ({
   portfolio,
   walletBalance,
   isLoading = false,
+  walletError = null,
+  portfolioError = null,
 }) => {
   const positions = Array.isArray(portfolio?.positions)
     ? portfolio.positions
@@ -59,7 +61,7 @@ export const PortfolioSummary = ({
     >
       <StatCard
         label="Total equity"
-        value={money(totalValue)}
+        value={portfolioError ? 'Unavailable' : money(totalValue)}
         caption={`Cash + ${positions.length} open position${positions.length === 1 ? '' : 's'}`}
         icon={Wallet}
         tone="neutral"
@@ -68,7 +70,7 @@ export const PortfolioSummary = ({
       />
       <StatCard
         label="Available cash"
-        value={money(cashBalance)}
+        value={walletError && portfolioError ? 'Unavailable' : money(cashBalance)}
         caption="Buying power ready to deploy"
         icon={Landmark}
         tone="info"
@@ -77,7 +79,7 @@ export const PortfolioSummary = ({
       />
       <StatCard
         label="Unrealized P&L"
-        value={signedMoney(unrealizedPnL)}
+        value={portfolioError ? 'Unavailable' : signedMoney(unrealizedPnL)}
         caption="Across all open positions"
         icon={PnlIcon}
         tone={pnlTone}
@@ -86,13 +88,20 @@ export const PortfolioSummary = ({
       />
       <StatCard
         label="Total return"
-        value={signedPercent(returnPercent)}
+        value={portfolioError ? 'Unavailable' : signedPercent(returnPercent)}
         caption="Since account inception"
         icon={BarChart3}
         tone={returnTone}
         isLoading={isLoading}
         className="apex-fade-up"
       />
+      {walletError && (
+        <p role="status" className="text-xs text-warn sm:col-span-2 xl:col-span-4">
+          {walletError.connectivity
+            ? 'Wallet balance could not be loaded. See the system notice above.'
+            : `Wallet balance unavailable: ${walletError.message}`}
+        </p>
+      )}
     </section>
   );
 };

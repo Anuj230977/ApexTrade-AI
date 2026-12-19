@@ -146,7 +146,7 @@ export const CandleChart = ({
             <button onClick={() => setChartType('area')} className={`flex items-center gap-1 px-2.5 py-1 rounded-sm transition ${chartType === 'area' ? 'bg-[#334155] text-white' : 'text-[#94a3b8]'}`}><Layers size={14} /><span>Area</span></button>
           </div>
           <select value={period} onChange={(e) => onPeriodChange(e.target.value)} className="bg-[#0f172a] text-xs text-white border border-[#334155] px-2 py-1 rounded font-mono"><option value="5d">5D</option><option value="1mo">1M</option><option value="3mo">3M</option><option value="1y">1Y</option></select>
-          <button onClick={onRefresh} disabled={isLoading} className="p-1.5 text-[#94a3b8] bg-[#0f172a] border border-[#334155] rounded"><RefreshCw size={14} className={isLoading ? 'animate-spin' : ''} /></button>
+          <button onClick={() => onRefresh?.()} disabled={isLoading} className="p-1.5 text-[#94a3b8] bg-[#0f172a] border border-[#334155] rounded"><RefreshCw size={14} className={isLoading ? 'animate-spin' : ''} /></button>
         </div>
       </div>
 
