@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { forwardRef, useEffect, useState } from 'react';
 import { Clock, Menu } from 'lucide-react';
 import { ModeToggle } from './ModeToggle';
 
@@ -9,7 +9,10 @@ const SECTION_META = {
   activity: { title: 'Activity', hint: 'Transaction audit log' },
 };
 
-export const Topbar = ({ activeSection, onOpenMenu }) => {
+export const Topbar = forwardRef(function Topbar(
+  { activeSection, onOpenMenu, isMenuOpen = false },
+  menuButtonRef
+) {
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
@@ -28,10 +31,14 @@ export const Topbar = ({ activeSection, onOpenMenu }) => {
       <div className="flex h-16 items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
         <div className="flex min-w-0 items-center gap-3">
           <button
+            ref={menuButtonRef}
             type="button"
             onClick={onOpenMenu}
             className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-line/60 bg-surface/60 text-ink-muted transition hover:text-ink lg:hidden"
             aria-label="Open navigation"
+            aria-haspopup="dialog"
+            aria-expanded={isMenuOpen}
+            aria-controls="mobile-navigation-drawer"
           >
             <Menu size={16} />
           </button>
@@ -67,4 +74,6 @@ export const Topbar = ({ activeSection, onOpenMenu }) => {
       </div>
     </header>
   );
-};
+});
+
+Topbar.displayName = 'Topbar';

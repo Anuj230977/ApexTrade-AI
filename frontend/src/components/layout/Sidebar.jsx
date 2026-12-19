@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useRef } from 'react';
 import {
   BarChart3,
   Briefcase,
@@ -16,7 +17,27 @@ const NAV_ITEMS = [
   { id: 'activity', label: 'Activity', hint: 'Transaction audit log', icon: History },
 ];
 
-const SidebarContent = ({ activeSection, onNavigate, onClose }) => {
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(',');
+
+const getFocusableElements = (container) =>
+  Array.from(container?.querySelectorAll(FOCUSABLE_SELECTOR) ?? []).filter(
+    (element) =>
+      element.getClientRects().length > 0 && !element.hasAttribute('inert')
+  );
+
+const SidebarContent = ({
+  activeSection,
+  onNavigate,
+  onClose,
+  closeButtonRef,
+}) => {
   const { username, logout, apiMode } = useAuth();
 
   return (
@@ -35,6 +56,7 @@ const SidebarContent = ({ activeSection, onNavigate, onClose }) => {
           </p>
         </div>
         <button
+          ref={closeButtonRef}
           type="button"
           onClick={onClose}
           className="ml-auto grid h-8 w-8 place-items-center rounded-lg border border-line/60 bg-surface/60 text-ink-muted transition hover:text-ink lg:hidden"
@@ -131,40 +153,172 @@ const SidebarContent = ({ activeSection, onNavigate, onClose }) => {
   );
 };
 
-export const Sidebar = ({ open = false, onClose, activeSection, onNavigate }) => (
-  <>
-    <aside className="sticky top-0 hidden h-screen w-[268px] shrink-0 flex-col border-r border-line/50 bg-canvas/80 backdrop-blur-xl lg:flex">
-      <SidebarContent
-        activeSection={activeSection}
-        onNavigate={onNavigate}
-        onClose={onClose}
-      />
-    </aside>
+export const Sidebar = ({
+  open = false,
+  onClose,
+  activeSection,
+  onNavigate,
+  menuTriggerRef,
+}) => {
+  const drawerRef = useRef(null);
+  const closeButtonRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  const wasOpenRef = useRef(false);
 
-    {/* Mobile drawer */}
-    <div
-      className={`fixed inset-0 z-50 lg:hidden ${
-        open ? '' : 'pointer-events-none'
-      }`}
-      aria-hidden={!open}
-    >
-      <div
-        onClick={onClose}
-        className={`absolute inset-0 bg-black/60 backdrop-blur-sm transition-opacity duration-300 ${
-          open ? 'opacity-100' : 'opacity-0'
-        }`}
-      />
-      <aside
-        className={`absolute left-0 top-0 flex h-full w-[280px] flex-col border-r border-line/60 bg-canvas shadow-2xl transition-transform duration-300 ${
-          open ? 'translate-x-0' : '-translate-x-full'
-        }`}
-      >
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  const restoreTriggerFocus = useCallback(() => {
+    const trigger = menuTriggerRef?.current;
+    if (trigger?.isConnected && typeof trigger.focus === 'function') {
+      trigger.focus();
+    }
+  }, [menuTriggerRef]);
+
+  // Lock body scrolling while open and restore the exact previous inline value.
+  useEffect(() => {
+    if (!open) return undefined;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [open]);
+
+  // Move focus into the drawer on open; restore it only when the drawer closes.
+  useEffect(() => {
+    if (open) {
+      wasOpenRef.current = true;
+      const target = closeButtonRef.current || drawerRef.current;
+      target?.focus();
+      return undefined;
+    }
+
+    if (!wasOpenRef.current) return undefined;
+
+    wasOpenRef.current = false;
+    restoreTriggerFocus();
+    return undefined;
+  }, [open, restoreTriggerFocus]);
+
+  // Handle unmount while the drawer is open (e.g. sign-out route transition).
+  useEffect(
+    () => () => {
+      if (wasOpenRef.current) {
+        wasOpenRef.current = false;
+        const trigger = menuTriggerRef?.current;
+        if (trigger?.isConnected && typeof trigger.focus === 'function') {
+          trigger.focus();
+        }
+      }
+    },
+    [menuTriggerRef]
+  );
+
+  // Trap focus in the drawer, close on Escape, and leave other modals alone.
+  useEffect(() => {
+    if (!open) return undefined;
+
+    const handleKeyDown = (event) => {
+      const anotherModalOpen = Array.from(
+        document.querySelectorAll('[role="dialog"][aria-modal="true"]')
+      ).some(
+        (dialog) =>
+          dialog !== drawerRef.current &&
+          dialog.getClientRects().length > 0
+      );
+
+      if (anotherModalOpen) return;
+
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        onCloseRef.current?.();
+        return;
+      }
+
+      if (event.key !== 'Tab') return;
+
+      const drawer = drawerRef.current;
+      if (!drawer) return;
+
+      const focusable = getFocusableElements(drawer);
+      if (focusable.length === 0) {
+        event.preventDefault();
+        drawer.focus();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+
+      if (active === drawer || !drawer.contains(active)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+        return;
+      }
+
+      if (event.shiftKey && active === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [open]);
+
+  return (
+    <>
+      <aside className="sticky top-0 hidden h-screen w-[268px] shrink-0 flex-col border-r border-line/50 bg-canvas/80 backdrop-blur-xl lg:flex">
         <SidebarContent
           activeSection={activeSection}
           onNavigate={onNavigate}
           onClose={onClose}
         />
       </aside>
-    </div>
-  </>
-);
+
+      {/* Mobile drawer */}
+      <div
+        className={`fixed inset-0 z-50 lg:hidden ${
+          open ? '' : 'pointer-events-none'
+        }`}
+        aria-hidden={open ? undefined : true}
+        inert={open ? undefined : true}
+      >
+        <div
+          aria-hidden="true"
+          onClick={onClose}
+          className={`absolute inset-0 bg-black/60 backdrop-blur-sm transition-opacity duration-300 motion-reduce:transition-none ${
+            open ? 'opacity-100' : 'opacity-0'
+          }`}
+        />
+        <aside
+          ref={drawerRef}
+          id="mobile-navigation-drawer"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Navigation menu"
+          tabIndex={-1}
+          className={`absolute left-0 top-0 flex h-full w-[280px] flex-col border-r border-line/60 bg-canvas shadow-2xl transition-transform duration-300 motion-reduce:transition-none ${
+            open ? 'translate-x-0' : '-translate-x-full'
+          }`}
+        >
+          <SidebarContent
+            activeSection={activeSection}
+            onNavigate={onNavigate}
+            onClose={onClose}
+            closeButtonRef={closeButtonRef}
+          />
+        </aside>
+      </div>
+    </>
+  );
+};
